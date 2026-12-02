@@ -162,3 +162,20 @@ def test_clk_write_rejects_epoch_scale_and_submicrosecond_edits():
         changed = replace(data, records=(replace(record, epoch=epoch),))
         with pytest.raises(ParseError, match=reason):
             gnssio.write(changed, StringIO(), format="clk")
+
+
+def test_clk_200_can_be_read_but_not_written():
+    """Read legacy short station IDs but keep writing outside the 2.00 scope."""
+    from pygnss import gnssio
+
+    source = _clock("2.00", [
+        "AR WTZR 2021 08 29 00 00 0.000000 2 1.57157520006D-04 0",
+    ])
+    data = gnssio.read(StringIO(source))
+    assert data.version == "2.00"
+    assert data.records[0].identifier == "WTZR"
+    assert data.records[0].bias_s == Decimal("1.57157520006e-4")
+    out = StringIO()
+    with pytest.raises(UnsupportedFormatError, match="2.00"):
+        gnssio.write(data, out, format="clk")
+    assert out.getvalue() == ""

@@ -58,11 +58,10 @@ already supported by the reader retain synthetic or published example tests.
 
 The `code-clk` group covers the [CODE final clocks](https://code.aiub.unibe.ch/s3_script/aiub_s3_bucket_listing.php?path=CODE%2F2021)
 for GPS week 2173 day 0 at 30 s and 5 s satellite cadence. If the CODE download
-host is unreachable, stage the two original `COD21730_v3.CLK*.Z` files in
+host is unreachable, stage the original `COD21730*.CLK*.Z` files in
 `tests/data/archives/code-clk/` and run `fetch.py --group code-clk` to verify their
-SHA-256. Both compressed inputs matched the catalogue's published MD5.
-The parallel `COD21730.CLK.Z` is CLK 2.00, outside the reader's supported
-versions; it was used only for a raw-text cross-check. All 234,651 rows of
+SHA-256. The two 3.04 compressed inputs matched the catalogue's published MD5.
+The parallel `COD21730.CLK.Z` is CLK 2.00 (read-only). All 234,651 rows of
 the 30 s pair agreed on the record type, epoch and numeric fields after
 mapping the nine-character station identifiers to their four-character
 prefixes for this file.

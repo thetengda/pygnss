@@ -27,3 +27,26 @@ def test_real_clk_writer_round_trip(archived, tmp_path, relative, count):
     assert header.raw_lines[:-2] + header.raw_lines[-1:] == original.header.raw_lines
     for actual, expected in zip(gnssio.iter_records(output), original.records, strict=True):
         assert actual == expected
+
+
+def test_real_code_clk_200_matches_parallel_304(archived):
+    """Compare all epochs and quantities in the same-day CODE revisions."""
+    from dataclasses import replace
+
+    from pygnss import gnssio
+
+    old = archived("code-clk/COD21730.CLK.Z")
+    modern = archived("code-clk/COD21730_v3.CLK.Z")
+    assert (gnssio.inspect(old).format, gnssio.inspect(old).version) == ("clk", "2.00")
+    assert gnssio.inspect(modern).version == "3.04"
+    aliases = {}
+    pairs = zip(gnssio.iter_records(old), gnssio.iter_records(modern), strict=True)
+    count = 0
+    for short, long in pairs:
+        if long.data_type == "AR":
+            assert short.identifier == long.identifier[:4]
+            assert aliases.setdefault(short.identifier, long.identifier) == long.identifier
+            long = replace(long, identifier=short.identifier)
+        assert short == long
+        count += 1
+    assert count == 234651

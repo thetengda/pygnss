@@ -22,7 +22,7 @@ _SYSTEMS = {
     "J": "QZS",
     "QZS": "QZS",
 }
-_VERSIONS = {"3.00", "3.02", "3.04"}
+_VERSIONS = {"2.00", "3.00", "3.02", "3.04"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,7 +172,7 @@ def _records(
 
 
 class ClockReader(TextReader):
-    """Read RINEX CLK 3.00/3.02/3.04, including receiver-only and AS-only data."""
+    """Read RINEX CLK 2.00/3.00/3.02/3.04, including receiver-only and AS-only data."""
 
     @classmethod
     def parse_header(cls, stream: TextIO, *, strict: bool = True) -> ClockHeader:

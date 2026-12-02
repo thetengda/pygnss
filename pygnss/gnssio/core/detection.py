@@ -54,7 +54,9 @@ def detect(prefix: bytes | str, filename="") -> str:
     lines = prefix.splitlines()
     first = lines[0] if lines else ""
     if "RINEX VERSION / TYPE" in first:
-        return "clk" if (first[20:22].strip() == "C") else "rinex"
+        # Legacy and many current CLK files spell out the file type. Do not
+        # confuse it with a RINEX 2 navigation type C.
+        return "clk" if first[20:40].strip() in {"C", "CLOCK DATA"} else "rinex"
     if "CRINEX VERS   / TYPE" in first:
         return "rinex"
     for label, name in (("IONEX VERSION / TYPE", "ionex"), ("ANTEX VERSION / SYST", "antex")):

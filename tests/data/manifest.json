@@ -44,6 +44,11 @@
     "url": "https://files.igs.org/pub/mail/igsreport/2026-October/031169.html"
   },
   {
+    "path": "code-clk/COD21730.CLK.Z",
+    "url": "https://download.aiub.unibe.ch/CODE/2021/COD21730.CLK.Z",
+    "sha256": "e81173b697756206dceb3bcfd205318336bca4b03bf7ea78adbc5a3c0047c612"
+  },
+  {
     "path": "code-clk/COD21730_v3.CLK.Z",
     "url": "https://download.aiub.unibe.ch/CODE/2021/COD21730_v3.CLK.Z",
     "sha256": "6c4f1865c823c9cd151239f1acaff355c0873ab4d848cde3d0b9bc217cfe7469"

@@ -89,6 +89,8 @@ class ClockWriter:
         """Keep source metadata, add writer provenance and serialize without rounding."""
         if not isinstance(data, ClockData) or not data.records:
             raise ParseError("CLK writer requires parsed ClockData with at least one record")
+        if data.version == "2.00":
+            raise UnsupportedFormatError("CLK 2.00 is read-only")
         header = data.header
         if any(not row.isascii() or "\n" in row or "\r" in row for row in header.raw_lines):
             raise ParseError("CLK source header must contain ASCII lines")
