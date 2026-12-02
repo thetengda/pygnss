@@ -34,7 +34,7 @@ _BUILTIN = {
     "antex": Format("antex", "AntexReader"),
     "ionex": Format("ionex", "IonexReader"),
     "sinex": Format("sinex", "SinexReader"),
-    "bia": Format("bia", "BiasSinexReader"),
+    "bia": Format("bia", "BiasSinexReader", writer="BiasSinexWriter"),
     "sinex-tro": Format("sinex_tro", "SinexTroReader"),
     "satellite-sinex": Format("sinex", "SatelliteSinexReader"),
     "orbex": Format("orbex", "OrbexReader"),

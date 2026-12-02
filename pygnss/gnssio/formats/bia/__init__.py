@@ -1,6 +1,6 @@
 """Bias-SINEX 1.00 (OSB, DSB/DCB, ISB and extensible bias labels)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import TextIO
 
@@ -8,6 +8,9 @@ from ...core.base import TextReader
 from ...core.exceptions import ParseError
 from ...models.time import Epoch
 from ..sinex.base import Block, Header, epoch, frame, header, number, system_of
+from .writer import BiasSinexWriter
+
+__all__ = ["Bias", "BiasSinex", "BiasSinexReader", "BiasSinexWriter"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +42,7 @@ class BiasSinex:
     description: tuple[tuple[str, str], ...]
     biases: tuple[Bias, ...]
     blocks: tuple[Block, ...]
+    source_lines: tuple[str, ...] = field(default=(), repr=False, compare=False)
 
     @property
     def records(self) -> tuple[Bias, ...]:
@@ -49,10 +53,18 @@ class BiasSinex:
 class BiasSinexReader(TextReader):
     """Read Bias-SINEX 1.00 without converting native bias or slope units."""
 
+    # CODE archives can contain legacy non-UTF-8 bytes in descriptive text.
+    text_errors = "surrogateescape"
+
     @classmethod
     def parse(cls, stream: TextIO, **options) -> BiasSinex:
         """Parse fixed-column bias records; blank optional values and open epochs become None."""
-        version, raw, blocks = frame(stream, "BIA", lambda v: v == "1.00")
+        source_lines: list[str] = []
+        version, raw, blocks = frame(
+            stream, "BIA", lambda v: v == "1.00", source_lines=source_lines
+        )
+        if not raw.isascii():
+            raise ParseError("Bias-SINEX file header must be ASCII")
         desc = tuple(
             (line[1:41].strip(), line[41:].strip())
             for block in blocks
@@ -66,6 +78,8 @@ class BiasSinexReader(TextReader):
                 continue
             for line_no, line in block.records():
                 try:
+                    if not line.isascii():
+                        raise ParseError("Bias-SINEX solution fields must be ASCII")
                     kind = line[1:5].strip()
                     unit = line[65:69].strip()
                     if not kind or not unit:
@@ -95,5 +109,10 @@ class BiasSinexReader(TextReader):
                 except ParseError as exc:
                     raise ParseError(f"BIAS/SOLUTION line {line_no}: {exc}") from exc
         return BiasSinex(
-            version, header(raw, system, gps_end_of_day=True), desc, tuple(rows), blocks
+            version,
+            header(raw, system, gps_end_of_day=True),
+            desc,
+            tuple(rows),
+            blocks,
+            tuple(source_lines),
         )

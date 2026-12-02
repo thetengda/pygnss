@@ -117,13 +117,13 @@ def open_binary(source, *, member=None, max_layers=2, compression_chain=None):
 
 
 @contextmanager
-def open_text(source, *, encoding="utf-8-sig", member=None):
+def open_text(source, *, encoding="utf-8-sig", errors="strict", member=None):
     """Provide text input; do not close streams already supplied as text."""
     if hasattr(source, "read") and isinstance(source.read(0), str):
         yield source
         return
     with open_binary(source, member=member) as binary:
-        wrapper = io.TextIOWrapper(binary, encoding=encoding)
+        wrapper = io.TextIOWrapper(binary, encoding=encoding, errors=errors)
         try:
             yield wrapper
         finally:

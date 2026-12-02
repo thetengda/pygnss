@@ -18,7 +18,7 @@ not that `read()` returns a lazy object.
 | IONEX 1.0 | Partial | No | Yes | Real CODE TEC/RMS; HEIGHT and missing sentinel tests | [IGS IONEX](https://files.igs.org/pub/data/format/ionex1.pdf); auxiliary DCB raw, no interpolation |
 | IGS ERP v2 | Partial | No | Yes | Real archive and independent numeric comparison | [IGS ERP](https://files.igs.org/pub/data/format/erp.txt); IERS EOP is separate |
 | SINEX 2.02 | Partial | No | No | Real IGS20 estimates and PSD | [IERS SINEX](https://www.iers.org/IERS/EN/Organization/AnalysisCoordinator/SinexFormat/sinex.html); unmodeled blocks are raw |
-| Bias-SINEX 1.00 | Partial | No | No | 33,782 real CAS/CODE record dates, values and units checked independently | [IGS Bias-SINEX](https://files.igs.org/pub/data/format/sinex_bias_100.pdf); OSB/DSB/DCB, no inference of reference conventions or application of discontinuities |
+| Bias-SINEX 1.00 | Partial | Yes | No | Real WUM/CAS/CODE write round trips; 33,782 CAS/CODE records also checked independently | [IGS Bias-SINEX](https://files.igs.org/pub/data/format/sinex_bias_100.pdf); OSB/DSB/DCB, no inference of reference conventions or application of discontinuities |
 | SINEX_TRO 1.x / 2.00 | Partial | No | No | Real NGL 1.x zenith and CODE 2.00 zenith/gradients; 2.00 slant synthetic | [IGS SINEX_TRO](https://files.igs.org/pub/data/format/sinex_tro_v2.00.pdf); site/covariance blocks raw |
 | Satellite metadata SINEX 1.10 | Partial | No | No | Real metadata inside 2.02 SINEX envelope | [IGS satellite metadata](https://files.igs.org/pub/station/general/); typed selected blocks; source records preserved |
 | GEO SBAS | Experimental | No | Yes | IGS/CNES format example and synthetic structural tests | [IGS GEO SBAS](https://files.igs.org/pub/data/format/geo_sbas.txt); raw payload, no full-day archive regression or navigation solution |
@@ -40,5 +40,5 @@ not that `read()` returns a lazy object.
 | Leap-seconds.list | Partial | No | N/A | Known independent transition and epoch anchors | [IANA tzdata](https://data.iana.org/time-zones/tzdb/leap-seconds.list); caller supplies current table, no network on import |
 | UBX, SBF, NovAtel OEM, Trimble RT17 | Planned | No | No | None | Optional receiver extensions; no generic signatures that imply support |
 
-RINEX 3.05 OBS, SP3 and CLK writers are exposed through `gnssio.write()`. To use the
+RINEX 3.05 OBS, SP3, CLK and Bias-SINEX 1.00 writers are exposed through `gnssio.write()`. To use the
 Hatanaka encoder, import `compress_crinex` from `pygnss.gnssio.formats.rinex`.

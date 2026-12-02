@@ -9,7 +9,8 @@
 - `validate(source, *, format=None, member=None, **options)`: return a `ValidationReport`
   with categorized errors and warnings.
 - `write(data, destination, *, format=None, **options)`: use the registered writer for the
-  given format or recognized destination suffix. RINEX 3.05 OBS, SP3 and CLK are registered.
+  given format or recognized destination suffix. RINEX 3.05 OBS, SP3, CLK and Bias-SINEX
+  1.00 are registered.
 - `supported_formats()`: canonical registered keys, not a specification coverage certification.
 - `parse_product_filename(name)`: parse nominal IGS filename fields, not file contents.
 
@@ -68,11 +69,34 @@ a validation or encoding failure leaves any existing destination intact. Unsuppo
 archive suffixes such as `.sp3.zip` are rejected. A caller-owned stream remains open
 and can contain partial output if serialization fails.
 
+## Write Bias-SINEX
+
+~~~python
+from pygnss import gnssio
+
+biases = gnssio.read("original.BIA.gz")
+gnssio.write(biases, "rewritten.BIA.gz")
+~~~
+
+Bias-SINEX 1.00 writes a parsed product, retaining source records and opaque metadata,
+including legacy comment bytes when read from a path or binary stream. Only bias estimates,
+standard deviations, slopes and slope standard deviations may be edited. They must be
+finite `Decimal` values that fit the native columns exactly; optional values can be blank.
+The writer does not reorder/filter rows, synthesize a header, change validity intervals,
+convert units, or infer or alter a bias datum. Original epoch spellings (including WUM
+end-of-day `86400`) are retained. Output newlines are LF.
+
+Plain and gzip paths are replaced only after successful serialization. For a caller-owned
+text stream, specify `format="bia"` when unnamed. The stream must support any preserved
+legacy characters (for byte-preserving output to a UTF-8 wrapper, use
+`errors="surrogateescape"`).
+
 ## Writer provenance
 
 RINEX OBS and CLK outputs add a `COMMENT` before `END OF HEADER`; SP3-d outputs add an
 `/*` record before the first epoch. The comment identifies pygnss and includes
-its version when available and when it fits. SP3-a/c keep their four comment
+its version when available and when it fits. Bias-SINEX adds an asterisk comment
+after the original version line. SP3-a/c keep their four comment
 slots: a spare slot is preferred, otherwise the signature is appended within
 an existing row if it fits. If even the short name cannot fit, the header is
 left unchanged. Original producer and analysis-centre fields are never

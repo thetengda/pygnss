@@ -101,9 +101,13 @@ def number(value: str, *, required: bool = False) -> Decimal | None:
     return result
 
 
-def frame(stream: TextIO, magic: str, supported) -> tuple[str, str, tuple[Block, ...]]:
-    """Validate framing and version, retaining repeated blocks in source order."""
+def frame(
+    stream: TextIO, magic: str, supported, *, source_lines: list[str] | None = None
+) -> tuple[str, str, tuple[Block, ...]]:
+    """Validate framing, optionally retaining source lines outside and inside blocks."""
     raw = stream.readline().rstrip("\r\n").lstrip("\ufeff")
+    if source_lines is not None:
+        source_lines.append(raw)
     tokens = raw.split()
     beginnings = {f"%={magic}"}
     if magic == "TRO":
@@ -122,6 +126,8 @@ def frame(stream: TextIO, magic: str, supported) -> tuple[str, str, tuple[Block,
     endings = {f"%END{magic}", f"%=END{magic}"}
     for index, source in enumerate(stream, 2):
         line = source.rstrip("\r\n")
+        if source_lines is not None:
+            source_lines.append(line)
         marker = line[1:].split()
         if ended:
             if line.strip():

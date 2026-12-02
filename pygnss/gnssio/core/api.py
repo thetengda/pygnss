@@ -63,7 +63,8 @@ def _open(source, format, member):
         if spec.binary:
             yield code, spec, binary, tuple(chain)
         else:
-            stream = io.TextIOWrapper(binary, encoding="utf-8-sig")
+            errors = getattr(spec.resolve(), "text_errors", "strict")
+            stream = io.TextIOWrapper(binary, encoding="utf-8-sig", errors=errors)
             try:
                 yield code, spec, stream, tuple(chain)
             finally:
