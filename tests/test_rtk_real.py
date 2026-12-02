@@ -6,7 +6,7 @@ from statistics import mean
 import pytest
 
 from pygnss.gnssio import Epoch, TimeSystem
-from pygnss.rtk import run_rinex
+from pygnss.rtk import run_rinex, run_static_float
 
 # Antenna reference points in CHTRF/ETRF93, published by swisstopo:
 # https://pnac.swisstopo.admin.ch/pages/en/zimm.html
@@ -73,3 +73,28 @@ def test_zimmerwald_gps_l1_code_short_baseline(archived):
     assert all(isfinite(v) for v in residuals)
     assert sqrt(mean(v**2 for v in residuals)) < 0.20
     assert max(abs(v) for v in residuals) < 2.50
+
+
+def test_zimmerwald_gps_l1_static_float(archived):
+    """Verify a complete forward-only C1C/L1C replay with surveyed XYZ and no integer constraint."""
+    rover = archived("rtk-zimmerwald/ZIM200CHE_R_20250010000_01D_30S_MO.crx.gz")
+    base = archived("rtk-zimmerwald/ZIMM00CHE_R_20250010000_01D_30S_GO.crx.gz")
+    nav = archived("rtk-zimmerwald/BRDC00IGS_R_20250010000_01D_MN.rnx.gz")
+    pytest.importorskip("hatanaka")
+    results = run_static_float(rover, base, nav, base_ecef=BASE)
+    expected = [
+        Epoch(2025, 1, 1, t // 3600, t % 3600 // 60, t % 60, TimeSystem.GPS)
+        for t in range(0, 86400, 30)
+    ]
+    assert [result.epoch for result in results] == expected
+    assert all(result.status == "float" and result.ecef_m is not None for result in results)
+    assert len({result.reference_satellite for result in results}) >= 2
+    assert any(reason == "lli" for result in results for _, reason in result.new_arcs)
+
+    errors = [_enu(result.ecef_m) for result in results]
+    pos_3d_rms = sqrt(mean(e * e + n * n + u * u for e, n, u in errors))
+    assert pos_3d_rms < 0.025
+    assert sqrt(mean(e * e + n * n + u * u for e, n, u in errors[30:])) < 0.012
+    residuals = [row.residual_m for result in results for row in result.phase_residuals]
+    assert len(residuals) >= len(results) * 3
+    assert sqrt(mean(value * value for value in residuals)) < 0.008

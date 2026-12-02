@@ -1,7 +1,7 @@
 # pygnss.rtk
 
 The first implementation is independent-epoch GPS L1 C/A **code-only**
-double-difference positioning. It is not carrier-phase RTK.
+double-difference positioning. A separate forward static float mode uses GPS L1 carrier phase.
 
 ```python
 from pygnss.rtk import CodeConfig, run_rinex
@@ -52,5 +52,34 @@ solutions. E/N/U RMS were 0.082/0.098/0.187 m (horizontal 0.128 m, 3D
 static baseline check, not a claim for longer baselines or moving rovers.
 
 Broadcast orbit and clock reference: [IS-GPS-200N](https://archive.gps.gov/technical/icwg/IS-GPS-200N.pdf).
-The next milestone is carrier-phase float positioning with explicit arc
-tracking. Integer fixing and GSDC remain out of scope for this implementation.
+## GPS L1 static float
+
+Use `run_static_float(rover_obs, base_obs, nav, base_ecef=...)` for
+RINEX 3/4 C1C and L1C, without integer fixing. It returns the forward
+estimate at each epoch of a **stationary** rover, not separate moving
+positions or a full-day smoothed trajectory. Receiver positions and DD
+real-valued phase biases have zero process noise while their arcs remain
+valid. The first code WLS solution initializes XYZ and covariance.
+
+- Default phase zenith sigma is 0.005 m per receiver. Code and phase blocks
+  use separate elevation-dependent variances and retain full DD covariance.
+- Half-cycle-marked phase is omitted; a missing link ends its arc. Loss of
+  lock, epoch reset, GPST gaps above 45 s or a median-centered SD phase jump
+  above 0.12 m start a new arc. The jump test needs four continuously tracked
+  links and assumes a majority are clean; it is not an integrity guarantee.
+- When the reference changes, the retained ambiguity differences and their
+  covariance (including cross terms with XYZ) move to the new basis. A new
+  real-valued bias has a diffuse prior; no integer value is imposed.
+- Status `float` means at least four valid phase links entered that update,
+  not that ambiguities have converged. If fewer remain, distinguish a code
+  update from a prediction. No antenna, differential atmosphere or wind-up
+  correction is included at this stage.
+
+The same Zimmerwald day produces 2,880 float updates. All-epoch E/N/U RMS
+is 8.02/3.07/7.46 mm; horizontal RMS is 8.59 mm and 3D RMS is 11.38 mm.
+After minute 15 the 3D RMS is 5.35 mm. A matched forward static code-only
+control (same position dynamics, no phase) gives 31.44 mm horizontal
+RMS and 47.45 mm 3D RMS over the full day. These are repeat estimates of a
+single static point on an 18.771 m baseline; they do not demonstrate the
+same precision in kinematic operation. The surveyed rover coordinates are
+used only for evaluation.

@@ -8,6 +8,9 @@ from pygnss.frontend.gps import C, GpsLnav, gps_seconds
 from pygnss.gnssio.formats.rinex import RinexData
 
 from .engine import CodeLink, CodeSolution, Ecef, elevation_deg, solve_code_epoch
+from .static_float import FloatSolution, PhaseLink, StaticFloat
+
+_L1_WAVELENGTH_M = C / 1575420000.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +91,73 @@ def run_rinex(
     solver. No interpolation, smoothing, carrier phase or AR is used;
     differential atmosphere and antenna corrections are not estimated.
     """
+    position = base_ecef if initial_ecef is None else initial_ecef
+    return tuple(
+        solve_code_epoch(
+            r.epoch, (o.code for o in links), base_ecef=base_ecef, initial_ecef=position
+        )
+        for r, _, links in _epoch_links(rover_obs, base_obs, nav, base_ecef, position, config)
+    )
+
+
+def run_static_float(
+    rover_obs,
+    base_obs,
+    nav,
+    *,
+    base_ecef: Ecef,
+    initial_ecef: Ecef | None = None,
+    config: CodeConfig = CodeConfig(),
+    phase_zenith_sigma_m: float = 0.005,
+    max_gap_s: float = 45.0,
+    slip_threshold_m: float = 0.12,
+) -> tuple[FloatSolution, ...]:
+    """Solve a static short baseline forward from synchronized GPS C1C/L1C.
+
+    No integer constraint is applied. Coordinates are constant states; rows
+    report the estimate available after each epoch, not a smoothed trajectory.
+    Missing phase, half-cycle ambiguity and loss of lock are handled per link;
+    phase and code measurement variances are independent model inputs.
+    Use RINEX 3/4 and supply base antenna-reference ECEF in meters.
+    """
+    if not isfinite(phase_zenith_sigma_m) or phase_zenith_sigma_m <= 0:
+        raise ValueError("phase zenith sigma must be finite and positive")
+    position = base_ecef if initial_ecef is None else initial_ecef
+    solver = StaticFloat(base_ecef, max_gap_s=max_gap_s, slip_threshold_m=slip_threshold_m)
+    return tuple(
+        solver.step(r.epoch, links, initial_ecef=position, reset=r.flag == 1 or b.flag == 1)
+        for r, b, links in _epoch_links(
+            rover_obs,
+            base_obs,
+            nav,
+            base_ecef,
+            position,
+            config,
+            phase_sigma=phase_zenith_sigma_m,
+        )
+    )
+
+
+def _phases(epoch):
+    """Return GPS L1C phase cycles and LLI; reject bit 1 (half-cycle ambiguity)."""
+    return {
+        s.satellite: (o.value, o.lli or 0)
+        for s in epoch.satellites
+        if s.satellite.startswith("G")
+        for o in s.signals
+        if o.code == "L1C" and not o.is_missing and isfinite(o.value) and not (o.lli or 0) & 2
+    }
+
+
+def _epoch_links(rover_obs, base_obs, nav, base_ecef, position, config, *, phase_sigma=None):
+    """Yield common GPS links with corrected code and optional corrected SD phase.
+
+    Code P_corr = P + c*dt_sv,L1. Phase SD in meters is
+    L_SD = (c/f_L1)*(L_r-L_b) + c*(dt_sv,r-dt_sv,b), with L_r,L_b
+    in cycles. The TGD subtracted in the L1 code clock cancels between
+    receivers because both use the same ephemeris. For each type,
+    var_SD = sigma0^2*(1/sin(el_r)^2 + 1/sin(el_b)^2), in m^2.
+    """
     rover = _load(rover_obs, "O")
     base = _load(base_obs, "O")
     signals = []
@@ -96,6 +166,8 @@ def run_rinex(
             raise ValueError("RINEX observation scale-factor headers are not supported")
         signals.append("C1" if f.version.startswith("2.") else "C1C")
         gps_types = f.header.observation_types.get("G", f.header.observation_types.get("*", ()))
+        if phase_sigma is not None and (signals[-1] != "C1C" or "L1C" not in gps_types):
+            raise ValueError("static float requires GPS C1C/L1C RINEX 3/4 observations")
         if signals[-1] not in gps_types:
             raise ValueError(f"GPS L1 C/A observation {signals[-1]} is not declared")
     eph = {}
@@ -107,10 +179,8 @@ def run_rinex(
         eph.setdefault(lnav.satellite, []).append(lnav)
     if not eph:
         raise ValueError("no usable healthy GPS LNAV ephemerides")
-    position = base_ecef if initial_ecef is None else initial_ecef
     bases = iter(_epochs(base.observations))
     bnext = next(bases, None)
-    out = []
     for instant, r in _epochs(rover.observations):
         while bnext is not None and bnext[0] < instant:
             bnext = next(bases, None)
@@ -119,6 +189,7 @@ def run_rinex(
         if bnext[0] != instant:
             continue
         r_codes, b_codes = _codes(r, signals[0]), _codes(bnext[1], signals[1])
+        r_phase, b_phase = (_phases(r), _phases(bnext[1])) if phase_sigma else ({}, {})
         links = []
         for sat in sorted(r_codes.keys() & b_codes.keys() & eph.keys()):
             candidates = [x for x in eph[sat] if abs(instant - x.toe_s) <= x.fit_half_s]
@@ -131,18 +202,22 @@ def run_rinex(
             b_el = elevation_deg(base_ecef, b_state.ecef_m)
             if min(r_el, b_el) < config.min_elevation_deg:
                 continue
-            var = config.zenith_sigma_m**2 * (
-                1.0 / sin(radians(r_el)) ** 2 + 1.0 / sin(radians(b_el)) ** 2
+            elev_weight = 1.0 / sin(radians(r_el)) ** 2 + 1.0 / sin(radians(b_el)) ** 2
+            code = CodeLink(
+                sat,
+                r_state.ecef_m,
+                b_state.ecef_m,
+                r_codes[sat] + C * r_state.clock_s,
+                b_codes[sat] + C * b_state.clock_s,
+                config.zenith_sigma_m**2 * elev_weight,
             )
-            links.append(
-                CodeLink(
-                    sat,
-                    r_state.ecef_m,
-                    b_state.ecef_m,
-                    r_codes[sat] + C * r_state.clock_s,
-                    b_codes[sat] + C * b_state.clock_s,
-                    var,
+            if sat in r_phase and sat in b_phase:
+                lr, lli_r = r_phase[sat]
+                lb, lli_b = b_phase[sat]
+                phase = _L1_WAVELENGTH_M * (lr - lb) + C * (r_state.clock_s - b_state.clock_s)
+                links.append(
+                    PhaseLink(code, phase, phase_sigma**2 * elev_weight, bool((lli_r | lli_b) & 1))
                 )
-            )
-        out.append(solve_code_epoch(r.epoch, links, base_ecef=base_ecef, initial_ecef=position))
-    return tuple(out)
+            else:
+                links.append(PhaseLink(code))
+        yield r, bnext[1], links
