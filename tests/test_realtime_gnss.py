@@ -174,13 +174,14 @@ def test_geo_sbas_receiver_and_message():
 
 def test_orbex_record_schema_and_end_marker():
     from pygnss.gnssio.formats.orbex import OrbexReader
+    from pygnss.gnssio.models import TimeSystem
 
     def row(name, satellite, values):
         return f" {name:3} {satellite:3}{'':14}{len(values)} " + " ".join(values) + "\n"
 
     data = (
         "%=ORBEX  0.09\n%%\n"
-        "+FILE/DESCRIPTION\n TIME_SYSTEM GPS\n FRAME_TYPE ECEF\n"
+        "+FILE/DESCRIPTION\n TIME_SYSTEM GPS   \n FRAME_TYPE ECEF\n"
         " ORBIT_XYZ_UNITS METERS\n-FILE/DESCRIPTION\n"
         "+SATELLITE/ID_AND_DESCRIPTION\n G07 GPS test\n-SATELLITE/ID_AND_DESCRIPTION\n"
         "+EPHEMERIS/DATA\n## 2024 01 02 03 04 05.100000000001 1\n"
@@ -189,6 +190,7 @@ def test_orbex_record_schema_and_end_marker():
         + "-EPHEMERIS/DATA\n%END_ORBEX\n"
     )
     result = OrbexReader.parse(StringIO(data))
+    assert result.epochs[0].epoch.system is TimeSystem.GPS
     assert result.header.description["ORBIT_XYZ_UNITS"] == "METERS"
     assert result.epochs[0].epoch.second.as_tuple().exponent == -12
     assert result.epochs[0].records[0].values == (123, -456, 1500000)

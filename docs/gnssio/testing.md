@@ -7,8 +7,11 @@ uv run pytest -q -rs
 uv build
 ```
 
-The default suite runs locally without downloading samples. External checks activate via
-environment variables pointing to directories with the exact names in `tests/test_*.py`:
+The default suite runs locally without downloading samples. Fetch the
+[real-data catalog](../../tests/data/README.md) into `tests/data/archives` and run
+`uv run pytest --real-data -q -rs` for strict coverage, including all five Wuhan
+University WUM0MGXRAP product types. Existing environment variables may still
+point the legacy checks to separately staged directories:
 
 | Environment variable | Data |
 |---|---|
@@ -37,7 +40,7 @@ For Bias-SINEX, check date/value/unit directly against the archive's source fiel
 than trusting another parser: the previously audited gnssanalysis build was one day late.
 RINEX 3.05 observations and LLI were checked against independently sliced decompressed
 fixed-column source. See exact expected file names and counts in the opt-in tests. The
-suite neither downloads nor vendors the large archives automatically.
+suite does not download or vendor archives during pytest.
 
 
 ## Windows verification of 0.1.0

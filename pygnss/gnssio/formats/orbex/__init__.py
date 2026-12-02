@@ -111,7 +111,7 @@ def _start(rows):
             if fields[0] in satellites:
                 raise ValueError(f"duplicate satellite {fields[0]}")
             satellites[fields[0]] = fields[1] if len(fields) == 2 else ""
-        label = desc["TIME_SYSTEM"]
+        label = desc["TIME_SYSTEM"].strip()
         aliases = {
             "GAL": "GAL",
             "GLO": "GLO",

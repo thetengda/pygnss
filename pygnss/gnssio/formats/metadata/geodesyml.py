@@ -11,6 +11,7 @@ from ...core.exceptions import ParseError, UnsupportedFormatError
 
 _XSI = "{http://www.w3.org/2001/XMLSchema-instance}"
 _GML_NAMESPACES = {"http://www.opengis.net/gml", "http://www.opengis.net/gml/3.2"}
+_ICSM_NAMESPACE = re.compile(r"urn:xml-gov-au:icsm:egeodesy:\d+\.\d+$", re.IGNORECASE)
 
 
 def _local(tag: str) -> str:
@@ -55,12 +56,16 @@ class GeodesyMLReader(TextReader):
         namespaces = {
             ns for e in root.iter() if (ns := _namespace(e.tag)) and ns not in _GML_NAMESPACES
         }
-        geo_ns = sorted(ns for ns in namespaces if "geodesyml" in ns.lower())
+        geo_ns = sorted(
+            ns for ns in namespaces if "geodesyml" in ns.lower() or _ICSM_NAMESPACE.fullmatch(ns)
+        )
         if not geo_ns:
             raise ParseError("XML document does not declare a GeodesyML element namespace")
         if schema is not None:
             cls._validate_schema(value, Path(schema))
-        versions = {match[1] for ns in geo_ns if (match := re.search(r"(?:^|/)(\d+\.\d+)/?$", ns))}
+        versions = {
+            match[1] for ns in geo_ns if (match := re.search(r"(?:^|[/:])(\d+\.\d+)/?$", ns))
+        }
         version = next(iter(versions)) if len(versions) == 1 else None
         header = dict(root.attrib)
         header["namespaces"] = " ".join(geo_ns)

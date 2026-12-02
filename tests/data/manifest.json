@@ -1,0 +1,242 @@
+[
+  {
+    "path": "antenna/igs20.atx",
+    "url": "https://files.igs.org/pub/station/general/igs20_2447.atx"
+  },
+  {
+    "path": "antenna/igs20_2447_rcv.atx2.gz",
+    "url": "https://files.igs.org/pub/station/general/igs20_2447_rcv.atx2.gz"
+  },
+  {
+    "path": "antenna/igs20_2447_sat.atx2.gz",
+    "url": "https://files.igs.org/pub/station/general/igs20_2447_sat.atx2.gz"
+  },
+  {
+    "path": "aux/MOBS.xml",
+    "url": "https://raw.githubusercontent.com/International-GNSS-Service/GeodesyML/5a04bb1ed77c9916f072cc656a6b9304e4b8ff98/examples/0.5/MOBS.xml"
+  },
+  {
+    "path": "aux/VMF3_20240101.H00",
+    "url": "https://vmf.geo.tuwien.ac.at/trop_products/GRID/1x1/VMF3/VMF3_OP/2024/VMF3_20240101.H00"
+  },
+  {
+    "path": "aux/VMFG_20240101.H00",
+    "url": "https://vmf.geo.tuwien.ac.at/trop_products/GRID/2.5x2/VMF1/VMF1_OP/2024/VMFG_20240101.H00"
+  },
+  {
+    "path": "aux/gpt2_1w.grd",
+    "url": "https://vmf.geo.tuwien.ac.at/codes/gpt2_1w.grd"
+  },
+  {
+    "path": "aux/gpt3_5.grd",
+    "url": "https://vmf.geo.tuwien.ac.at/codes/gpt3_5.grd"
+  },
+  {
+    "path": "aux/iers-c04.txt",
+    "url": "https://datacenter.iers.org/data/234/eopc04_20.1962-now.txt"
+  },
+  {
+    "path": "aux/leap-seconds.list",
+    "url": "https://data.iana.org/time-zones/tzdb/leap-seconds.list"
+  },
+  {
+    "path": "aux/official-report.html",
+    "url": "https://files.igs.org/pub/mail/igsreport/2026-October/031169.html"
+  },
+  {
+    "path": "igs/CAS0OPSRAP_20243640000_01D_01D_DCB.BIA.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/products/2347/CAS0OPSRAP_20243640000_01D_01D_DCB.BIA.gz"
+  },
+  {
+    "path": "igs/COD0OPSFIN_20250010000_01D_01D_OSB.BIA.gz",
+    "url": "https://www.aiub.unibe.ch/download/CODE/2025/COD0OPSFIN_20250010000_01D_01D_OSB.BIA.gz"
+  },
+  {
+    "path": "igs/COD0OPSFIN_20250010000_01D_01H_GIM.INX.gz",
+    "url": "https://www.aiub.unibe.ch/download/CODE/2025/COD0OPSFIN_20250010000_01D_01H_GIM.INX.gz"
+  },
+  {
+    "path": "igs/COD0OPSFIN_20250010000_01D_05M_ORB.SP3.gz",
+    "url": "https://www.aiub.unibe.ch/download/CODE/2025/COD0OPSFIN_20250010000_01D_05M_ORB.SP3.gz"
+  },
+  {
+    "path": "igs/COD0OPSFIN_20262420000_01D_01D_OSB.BIA.gz",
+    "url": "https://www.aiub.unibe.ch/download/CODE/2026/COD0OPSFIN_20262420000_01D_01D_OSB.BIA.gz"
+  },
+  {
+    "path": "igs/IGS0OPSFIN_20243640000_07D_01D_ERP.ERP.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/products/2347/IGS0OPSFIN_20243640000_07D_01D_ERP.ERP.gz"
+  },
+  {
+    "path": "igs/IGS0OPSFIN_20250010000_01D_05M_CLK.CLK.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/products/2347/IGS0OPSFIN_20250010000_01D_05M_CLK.CLK.gz"
+  },
+  {
+    "path": "igs/IGS0OPSFIN_20250010000_01D_15M_ORB.SP3.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/products/2347/IGS0OPSFIN_20250010000_01D_15M_ORB.SP3.gz"
+  },
+  {
+    "path": "igs/IGS0OPSFIN_20250010000_01D_30S_CLK.CLK.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/products/2347/IGS0OPSFIN_20250010000_01D_30S_CLK.CLK.gz"
+  },
+  {
+    "path": "igs/IGS0OPSRAP_20250010000_01D_15M_ORB.SP3.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/products/2347/IGS0OPSRAP_20250010000_01D_15M_ORB.SP3.gz"
+  },
+  {
+    "path": "igs/IGS20.ssc",
+    "url": "https://files.igs.org/pub/station/coord/IGS20/IGS20.ssc"
+  },
+  {
+    "path": "igs/IGSNetwork.json",
+    "url": "https://files.igs.org/pub/station/general/IGSNetwork.json"
+  },
+  {
+    "path": "igs/WTZR.2025.001.trop.gz",
+    "url": "https://geodesy.unr.edu/gps_timeseries/IGS20/trop/WTZR/WTZR.2025.trop.zip",
+    "member": "WTZR.2025.001.trop.gz"
+  },
+  {
+    "path": "igs/abmf00glp_20251205.log",
+    "url": "https://files.igs.org/pub/station/log/abmf00glp_20251205.log"
+  },
+  {
+    "path": "igs/abpo00mdg_20260311.log",
+    "url": "https://files.igs.org/pub/station/log/abpo00mdg_20260311.log"
+  },
+  {
+    "path": "igs/albh00can_20190307.log",
+    "url": "https://files.igs.org/pub/station/log/albh00can_20190307.log"
+  },
+  {
+    "path": "igs/example_blq.html",
+    "url": "https://barre.oso.chalmers.se/loading/example_blq.html"
+  },
+  {
+    "path": "igs/finals2000A.all",
+    "url": "https://maia.usno.navy.mil/ser7/finals2000A.all"
+  },
+  {
+    "path": "igs/igs_satellite_metadata.snx",
+    "url": "https://files.igs.org/pub/station/general/igs_satellite_metadata_2446.snx"
+  },
+  {
+    "path": "igs/lama00pol_20250108.log",
+    "url": "https://files.igs.org/pub/station/log/lama00pol_20250108.log"
+  },
+  {
+    "path": "igs/psd_IGS20.snx",
+    "url": "https://files.igs.org/pub/station/coord/IGS20/psd_IGS20.snx"
+  },
+  {
+    "path": "igs/soln_IGS20.snx",
+    "url": "https://files.igs.org/pub/station/coord/IGS20/soln_IGS20.snx"
+  },
+  {
+    "path": "legacy/07590920.05n",
+    "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/rtklib/rinex/07590920.05n"
+  },
+  {
+    "path": "legacy/07590920.05o",
+    "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/rtklib/rinex/07590920.05o"
+  },
+  {
+    "path": "legacy/30400920.05n",
+    "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/rtklib/rinex/30400920.05n"
+  },
+  {
+    "path": "legacy/30400920.05o",
+    "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/rtklib/rinex/30400920.05o"
+  },
+  {
+    "path": "legacy/brdc0910.09g",
+    "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/rtklib/rinex/brdc0910.09g"
+  },
+  {
+    "path": "legacy/brdc1820.10n",
+    "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/rtklib/rinex/brdc1820.10n"
+  },
+  {
+    "path": "legacy/brdc1830.10n",
+    "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/rtklib/rinex/brdc1830.10n"
+  },
+  {
+    "path": "realtime/0627022Q.bnx",
+    "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/claslib/claslib_testdata.tar.gz",
+    "member": "0627022Q.bnx"
+  },
+  {
+    "path": "realtime/GMSD7_20121014.rtcm3",
+    "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/rtklib/rcvraw/GMSD7_20121014.rtcm3"
+  },
+  {
+    "path": "realtime/geo_sbas.txt",
+    "url": "https://files.igs.org/pub/data/format/geo_sbas.txt"
+  },
+  {
+    "path": "realtime/igsrts_ssr.rtcm3",
+    "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/igs/igsrts_testdata.tar.gz",
+    "member": "igsrts_ssr.rtcm3"
+  },
+  {
+    "path": "realtime/ref_L6_bnx.nmea",
+    "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/claslib/ref_L6_bnx.nmea"
+  },
+  {
+    "path": "realtime/testglo.rtcm2",
+    "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/rtklib/rcvraw/testglo.rtcm2"
+  },
+  {
+    "path": "realtime/testglo.rtcm3",
+    "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/rtklib/rcvraw/testglo.rtcm3"
+  },
+  {
+    "path": "rinex/ACRG00GHA_R_20250010000_01D_05M_MM.rnx.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/obs/2025/001/ACRG00GHA_R_20250010000_01D_05M_MM.rnx.gz"
+  },
+  {
+    "path": "rinex/BAUT00DEU_R_20250010000_01D_10S_MM.rnx.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/obs/2025/001/BAUT00DEU_R_20250010000_01D_10S_MM.rnx.gz"
+  },
+  {
+    "path": "rinex/BRDC00IGS_R_20250010000_01D_MN.rnx.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/BRDC/2025/001/BRDC00IGS_R_20250010000_01D_MN.rnx.gz"
+  },
+  {
+    "path": "rinex/WTZR00DEU_R_20250010000_01D_30S_MO.crx.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/obs/2025/001/WTZR00DEU_R_20250010000_01D_30S_MO.crx.gz"
+  },
+  {
+    "path": "rinex/brd400_full.rnx.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/BRDC/2025/001/BRD400DLR_S_20250010000_01D_MN.rnx.gz"
+  },
+  {
+    "path": "rinex/wtzr1830.10m.Z",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/obs/2010/183/wtzr1830.10m.Z"
+  },
+  {
+    "path": "wum/WUM0MGXRAP_20261230000_01D_01D_ERP.ERP.gz",
+    "url": "ftps://bdspride.com/wum/2417/WUM0MGXRAP_20261230000_01D_01D_ERP.ERP.gz",
+    "sha256": "6c206c1ca5cbcc7fa707ecaa5b1bc5ddaf487c66a594936229e2c337490439de"
+  },
+  {
+    "path": "wum/WUM0MGXRAP_20261230000_01D_01D_OSB.BIA.gz",
+    "url": "ftps://bdspride.com/wum/2417/WUM0MGXRAP_20261230000_01D_01D_OSB.BIA.gz",
+    "sha256": "31e604bdf190404bc8fcd2b3e88dca9cb4cd74b78ba54121fd1393f678e8d068"
+  },
+  {
+    "path": "wum/WUM0MGXRAP_20261230000_01D_05M_ORB.SP3.gz",
+    "url": "ftps://bdspride.com/wum/2417/WUM0MGXRAP_20261230000_01D_05M_ORB.SP3.gz",
+    "sha256": "b023b04f38a24494470f62a4661cd4eb749fe30c167400f2eccb7cb9e9360612"
+  },
+  {
+    "path": "wum/WUM0MGXRAP_20261230000_01D_30S_ATT.OBX.gz",
+    "url": "ftps://bdspride.com/wum/2417/WUM0MGXRAP_20261230000_01D_30S_ATT.OBX.gz",
+    "sha256": "36381b800ccd0194fdde44bf553b025c3a43deb0670cdaec3a42dece3cc9cf19"
+  },
+  {
+    "path": "wum/WUM0MGXRAP_20261230000_01D_30S_CLK.CLK.gz",
+    "url": "ftps://bdspride.com/wum/2417/WUM0MGXRAP_20261230000_01D_30S_CLK.CLK.gz",
+    "sha256": "fbf3f4eeb7cc7bd2b1930e73f3209fe6c2abc90ce86afe91776c4eb171523079"
+  }
+]

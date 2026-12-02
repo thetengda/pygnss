@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import TextIO
 
@@ -63,8 +64,10 @@ def system_of(value: str) -> TimeSystem:
     return getattr(TimeSystem, TIME_SYSTEMS.get(value.strip().upper(), "UNKNOWN"))
 
 
-def epoch(value: str, system: TimeSystem = TimeSystem.UNKNOWN) -> Epoch | None:
-    """Parse a one-based year/day/seconds epoch; an all-zero sentinel returns None."""
+def epoch(
+    value: str, system: TimeSystem = TimeSystem.UNKNOWN, *, gps_end_of_day: bool = False
+) -> Epoch | None:
+    """Parse an epoch, allowing 86400 as next midnight only for opted-in GPS ends."""
     match = _EPOCH.fullmatch(value.strip())
     if match is None:
         raise ParseError(f"invalid SINEX epoch: {value!r}")
@@ -75,6 +78,10 @@ def epoch(value: str, system: TimeSystem = TimeSystem.UNKNOWN) -> Epoch | None:
     if len(raw_year) == 2:
         year += 1900 if year >= 50 else 2000
     try:
+        if gps_end_of_day and system is TimeSystem.GPS and seconds == 86400:
+            day = Epoch.from_year_doy(year, doy, 0, system)
+            following = date(day.year, day.month, day.day) + timedelta(days=1)
+            return Epoch(following.year, following.month, following.day, system=system)
         return Epoch.from_year_doy(year, doy, seconds, system=system)
     except (ValueError, OverflowError) as exc:
         raise ParseError(f"invalid SINEX epoch: {value!r}") from exc
@@ -142,7 +149,9 @@ def frame(stream: TextIO, magic: str, supported) -> tuple[str, str, tuple[Block,
     return version, raw, tuple(blocks)
 
 
-def header(raw: str, system: TimeSystem = TimeSystem.UNKNOWN) -> Header:
+def header(
+    raw: str, system: TimeSystem = TimeSystem.UNKNOWN, *, gps_end_of_day: bool = False
+) -> Header:
     """Decode common header fields without applying the data time scale to creation time."""
     parts = raw.split()
     if len(parts) < 7:
@@ -154,6 +163,6 @@ def header(raw: str, system: TimeSystem = TimeSystem.UNKNOWN) -> Header:
         epoch(parts[3]),
         parts[4],
         epoch(parts[5], system),
-        epoch(parts[6], system),
+        epoch(parts[6], system, gps_end_of_day=gps_end_of_day),
         tuple(parts[7:]),
     )

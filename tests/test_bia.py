@@ -9,7 +9,7 @@ import pytest
 
 from pygnss.gnssio.core.exceptions import ParseError
 from pygnss.gnssio.formats.bia import BiasSinexReader
-from pygnss.gnssio.models.time import TimeSystem
+from pygnss.gnssio.models.time import Epoch, TimeSystem
 
 
 def fixture(end="2025:002:00000", value="0", slope=""):
@@ -33,6 +33,15 @@ def test_bias_jan1_zero_and_open_end():
 def test_invalid_bias(data):
     with pytest.raises(ParseError):
         BiasSinexReader.parse(StringIO(data))
+
+
+def test_gps_end_of_day_normalization_is_end_only():
+    source = fixture(end="2025:365:86400").replace("2025:002:00000", "2025:365:86400")
+    product = BiasSinexReader.parse(StringIO(source))
+    expected = Epoch(2026, 1, 1, system=TimeSystem.GPS)
+    assert product.biases[0].end == product.header.end_epoch == expected
+    with pytest.raises(ParseError, match="invalid SINEX epoch"):
+        BiasSinexReader.parse(StringIO(source.replace("2025:001:00000", "2025:001:86400")))
 
 
 @pytest.mark.parametrize("name,count,first", [

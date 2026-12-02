@@ -75,7 +75,7 @@ class BiasSinexReader(TextReader):
                         for a, b in ((6, 10), (11, 14), (15, 24), (25, 29), (30, 34))
                     )
                     start = epoch(line[35:49].strip(), system)
-                    end = epoch(line[50:64].strip(), system)
+                    end = epoch(line[50:64].strip(), system, gps_end_of_day=True)
                     value = number(line[70:91], required=True)
                     assert value is not None
                     rows.append(
@@ -94,4 +94,6 @@ class BiasSinexReader(TextReader):
                     )
                 except ParseError as exc:
                     raise ParseError(f"BIAS/SOLUTION line {line_no}: {exc}") from exc
-        return BiasSinex(version, header(raw, system), desc, tuple(rows), blocks)
+        return BiasSinex(
+            version, header(raw, system, gps_end_of_day=True), desc, tuple(rows), blocks
+        )
