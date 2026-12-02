@@ -28,7 +28,16 @@ def test_real_sp3(name, version, epochs, count):
     assert (product.version, len(product.epochs), sum(1 for _ in product.records)) == (version, epochs, count)
     out = StringIO()
     Sp3Writer.write(product, out)
-    assert Sp3Reader.parse(StringIO(out.getvalue())) == product
+    rewritten = Sp3Reader.parse(StringIO(out.getvalue()))
+    assert rewritten.epochs == product.epochs
+    assert any("pygnss" in line for line in rewritten.header.comments)
+    assert tuple(line for line in rewritten.header.raw_lines if not line.startswith("/*")) == tuple(
+        line for line in product.header.raw_lines if not line.startswith("/*")
+    )
+    assert all(
+        any(line.startswith(comment) for line in rewritten.header.comments)
+        for comment in product.header.comments
+    )
 
 
 @pytest.mark.parametrize(("rate", "count"), [("05M", 68320), ("30S", 143442)])

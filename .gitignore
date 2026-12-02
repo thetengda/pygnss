@@ -6,3 +6,4 @@ dist/
 *.pyc
 build/
 *.egg-info/
+/tests/data/outputs/

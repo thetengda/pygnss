@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TextIO
 
 from ...core.exceptions import ParseError
+from ...core.provenance import writer_software
 from .reader import Sp3Data, Sp3Record
 
 
@@ -63,6 +64,31 @@ def _record_line(record: Sp3Record, version: str) -> str:
     )
 
 
+def _stamp_header(lines: tuple[str, ...], revision: str) -> tuple[str, ...]:
+    stamp = writer_software()
+    slots = [i for i, row in enumerate(lines) if row.startswith("/*")]
+    if any(lines[i][3:].strip() == stamp or lines[i].rstrip().endswith(" | " + stamp) for i in slots):
+        return lines
+    limit = 80 if revision == "d" else 60
+    if len(stamp) + 3 > limit:
+        stamp = "pygnss"
+    if revision == "d" or len(slots) < 4:
+        return (*lines, "/* " + stamp)
+
+    # SP3-a/c have four fixed comment slots. Use whitespace, not a fifth row.
+    for candidate in dict.fromkeys((stamp, "pygnss")):
+        if any(lines[i][3:].strip() == candidate or lines[i].rstrip().endswith(" | " + candidate)
+               for i in slots):
+            return lines
+        for i in sorted(slots, key=lambda index: len(lines[index].rstrip())):
+            content = lines[i].rstrip()
+            updated = (content + " | " + candidate) if content[2:].strip() else "/* " + candidate
+            if len(updated) <= limit:
+                return (*lines[:i], updated.ljust(min(len(lines[i]), limit)), *lines[i + 1:])
+    # There is no lossless place to put even the short name.
+    return lines
+
+
 class Sp3Writer:
     """Write an existing parsed dataset; edits must preserve header metadata and grid.
 
@@ -83,7 +109,7 @@ class Sp3Writer:
 
     @staticmethod
     def serialize(data: Sp3Data, stream: TextIO) -> None:
-        """Preserve the source header and emit epoch records and the SP3 EOF marker."""
+        """Keep source metadata, add writer provenance and emit epoch records plus EOF."""
         header = data.header
         if (
             not data.epochs
@@ -91,7 +117,7 @@ class Sp3Writer:
             or data.epochs[0].time != header.start
         ):
             raise ParseError("SP3 writer requires the original start and epoch count")
-        stream.writelines(raw + "\n" for raw in header.raw_lines)
+        stream.writelines(raw + "\n" for raw in _stamp_header(header.raw_lines, header.version))
         satellites = set(header.satellite_ids)
         for block in data.epochs:
             e = block.time

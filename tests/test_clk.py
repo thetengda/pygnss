@@ -101,11 +101,20 @@ def test_clk_write_round_trip(version, tmp_path):
     assert row[24 + prefix:34 + prefix] == " 60.200000"
     assert row[40 + prefix:59 + prefix] == "-1.234567890123E-08"
     assert lines[-2][0].isspace()
-    assert gnssio.read(StringIO(out.getvalue())) == data
+    width = 65 if version == "3.04" else 60
+    stamp = lines[len(data.header.raw_lines) - 1]
+    assert stamp.startswith("Written by pygnss")
+    assert stamp[width:] == "COMMENT"
+    restored = gnssio.read(StringIO(out.getvalue()))
+    assert restored.header.raw_lines[:-2] + restored.header.raw_lines[-1:] == data.header.raw_lines
+    assert restored.records == data.records
+    again = StringIO()
+    gnssio.write(restored, again, format="clk")
+    assert again.getvalue() == out.getvalue()
     path = tmp_path / "rewritten.clk.gz"
     gnssio.write(data, path)
     assert path.read_bytes()[:2] == b"\x1f\x8b"
-    assert gnssio.read(path) == data
+    assert gnssio.read(path) == restored
 
 
 @pytest.mark.parametrize(

@@ -20,6 +20,10 @@ def test_real_clk_writer_round_trip(archived, tmp_path, relative, count):
     assert len(original.records) == count
     output = tmp_path / "rewritten.clk"
     gnssio.write(original, output)
-    assert gnssio.inspect(output).metadata["header"] == original.header
+    header = gnssio.inspect(output).metadata["header"]
+    assert header.entries[:-1] == original.header.entries
+    assert header.entries[-1][0] == "COMMENT"
+    assert header.entries[-1][1].startswith("Written by pygnss")
+    assert header.raw_lines[:-2] + header.raw_lines[-1:] == original.header.raw_lines
     for actual, expected in zip(gnssio.iter_records(output), original.records, strict=True):
         assert actual == expected

@@ -53,7 +53,11 @@ def test_sp3_native_units_sentinels_and_roundtrip(version, tmp_path):
     path = tmp_path / "copy.sp3.gz"
     Sp3Writer.write(result, path)
     reread = Sp3Reader.read(path)
-    assert reread.header == result.header
+    assert any("pygnss" in row for row in reread.header.comments)
+    assert tuple(row for row in reread.header.raw_lines if not row.startswith("/*")) == tuple(
+        row for row in result.header.raw_lines if not row.startswith("/*")
+    )
+    assert all(comment in reread.header.comments for comment in result.header.comments)
     for before, after in zip(result.records, reread.records, strict=True):
         assert (before.xyz, before.clock, before.raw_correlation) == (after.xyz, after.clock, after.raw_correlation)
 
@@ -94,3 +98,35 @@ def test_sp3_rejects_inconsistent_records(replace_text, new_text, message):
 def test_sp3_rejects_unimplemented_version():
     with pytest.raises(UnsupportedFormatError):
         Sp3Reader.parse(StringIO(sp3_fixture("b")))
+
+
+@pytest.mark.parametrize("version", ["a", "c", "d"])
+def test_sp3_writer_stamp_respects_comment_limits(version):
+    """Keep legacy slots and preserve the original comments while marking the writer."""
+    source = sp3_fixture(version)
+    rows = ["/* " + "A" * 57, "/* source agency", "/* " + "C" * 57, "/* " + "D" * 57]
+    source = "\n".join(line for line in source.splitlines() if not line.startswith("/*")) + "\n"
+    source = source.replace("*  2025", "\n".join(rows) + "\n*  2025")
+    data = Sp3Reader.parse(StringIO(source))
+    out = StringIO()
+    Sp3Writer.write(data, out)
+    text = out.getvalue()
+    comments = [line for line in text.splitlines() if line.startswith("/*")]
+    assert len(comments) == (5 if version == "d" else 4)
+    assert all(len(line) <= (80 if version == "d" else 60) for line in comments)
+    assert all(any(line.startswith(old) for line in comments) for old in rows)
+    assert sum("pygnss" in line for line in comments) == 1
+    reread = Sp3Reader.parse(StringIO(text))
+    repeat = StringIO()
+    Sp3Writer.write(reread, repeat)
+    assert repeat.getvalue() == text
+
+
+def test_sp3_c_full_header_keeps_every_original_comment():
+    """Leave an already-full legacy header untouched rather than drop provenance."""
+    rows = ["/* " + char * 57 for char in "ABCD"]
+    source = sp3_fixture("c").replace("/* original frame test", "\n".join(rows))
+    before = Sp3Reader.parse(StringIO(source))
+    out = StringIO()
+    Sp3Writer.write(before, out)
+    assert Sp3Reader.parse(StringIO(out.getvalue())) == before

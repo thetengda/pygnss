@@ -29,9 +29,19 @@ gnssio.write(clocks, "rewritten.clk.gz")
 
 A parsed CLK 3.00, 3.02 or 3.04 product can be written as ASCII, gzip, or to an
 open text stream (supply `format="clk"` for an unnamed stream). The writer keeps
-the original header, record order and time system; it does not generate a
+the original header entries, record order and time system; it does not generate a
 header, change revisions, or convert time systems. Number fields are regenerated,
 not copied as bytes. Edits must fit exactly, and optional quantities must form a
 contiguous prefix after the bias. For a path, validation failures leave any
 existing destination intact. For a caller-owned stream, a failure can leave
 partially written output; the stream remains open.
+
+## Writer provenance
+
+CLK outputs add a `COMMENT` before `END OF HEADER`; SP3-d outputs add an
+`/*` record before the first epoch. The comment identifies pygnss and includes
+its version when available and when it fits. SP3-a/c keep their four comment
+slots: a spare slot is preferred, otherwise the signature is appended within
+an existing row if it fits. If even the short name cannot fit, the header is
+left unchanged. Original producer and analysis-centre fields are never
+replaced. Rewriting with the same writer stamp does not add duplicates.

@@ -21,7 +21,12 @@ def test_real_sp3_public_api(tmp_path):
     assert len(data.epochs) == sum(1 for _ in gnssio.iter_records(src)) == 289
     out = tmp_path / "equivalent.sp3.gz"
     gnssio.write(data, out)
-    assert gnssio.read(out) == data
+    rewritten = gnssio.read(out)
+    stamp = rewritten.header.comments[-1]
+    assert stamp.startswith("pygnss")
+    assert rewritten.header.comments == (*data.header.comments, stamp)
+    assert rewritten.header.raw_lines == (*data.header.raw_lines, "/* " + stamp)
+    assert rewritten.epochs == data.epochs
 
 
 def test_real_compact_header():

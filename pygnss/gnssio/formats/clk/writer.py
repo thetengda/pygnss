@@ -10,6 +10,7 @@ from tempfile import NamedTemporaryFile
 from typing import TextIO
 
 from ...core.exceptions import ParseError, UnsupportedFormatError
+from ...core.provenance import writer_software
 from .reader import _DATA_TYPES, ClockData, ClockReader, ClockRecord, _time_system
 
 
@@ -85,7 +86,7 @@ class ClockWriter:
 
     @staticmethod
     def serialize(data: ClockData, stream: TextIO) -> None:
-        """Preserve the header verbatim and serialize records without rounding."""
+        """Keep source metadata, add writer provenance and serialize without rounding."""
         if not isinstance(data, ClockData) or not data.records:
             raise ParseError("CLK writer requires parsed ClockData with at least one record")
         header = data.header
@@ -97,7 +98,14 @@ class ClockWriter:
             raise ParseError("CLK writer requires an unchanged source header")
         width = 9 if data.version == "3.04" else 4
         system = _time_system(header.time_system_code)
-        stream.write(header_text)
+        stamp = f"Written by {writer_software()}"
+        if len(stamp) > 60:
+            stamp = "Written by pygnss"
+        lines = header.raw_lines
+        if ("COMMENT", stamp) not in header.entries:
+            label_column = lines[0].index("RINEX VERSION / TYPE", 59)
+            lines = (*lines[:-1], f"{stamp:<{label_column}}COMMENT", lines[-1])
+        stream.writelines(line + "\n" for line in lines)
         for record in data.records:
             kind = record.data_type
             if kind not in _DATA_TYPES or (header.data_types and kind not in header.data_types):
