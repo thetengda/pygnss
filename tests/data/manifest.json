@@ -265,6 +265,21 @@
     "url": "https://igs.bkg.bund.de/root_ftp/IGS/obs/2010/183/wtzr1830.10m.Z"
   },
   {
+    "path": "rtk-zimmerwald/BRDC00IGS_R_20250010000_01D_MN.rnx.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/BRDC/2025/001/BRDC00IGS_R_20250010000_01D_MN.rnx.gz",
+    "sha256": "92f95dd39dce6736e1fb685dff0fbde50b6af7b3e6b1c997ce19349eaf93e79e"
+  },
+  {
+    "path": "rtk-zimmerwald/ZIM200CHE_R_20250010000_01D_30S_MO.crx.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/obs/2025/001/ZIM200CHE_R_20250010000_01D_30S_MO.crx.gz",
+    "sha256": "39a33568b61160c59f0e9b2fa30485bcc58708daabd87e43b634a4420428a25a"
+  },
+  {
+    "path": "rtk-zimmerwald/ZIMM00CHE_R_20250010000_01D_30S_GO.crx.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/obs/2025/001/ZIMM00CHE_R_20250010000_01D_30S_GO.crx.gz",
+    "sha256": "8bf5ec68edb47937aaf8e7c3aaf4974ba9cd17cc54b1e3b3fd38789d6999f817"
+  },
+  {
     "path": "wum/WUM0MGXRAP_20261230000_01D_01D_ERP.ERP.gz",
     "url": "ftps://bdspride.com/wum/2417/WUM0MGXRAP_20261230000_01D_01D_ERP.ERP.gz",
     "sha256": "6c206c1ca5cbcc7fa707ecaa5b1bc5ddaf487c66a594936229e2c337490439de"

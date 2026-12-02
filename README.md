@@ -13,15 +13,14 @@ Pytest uses four workers by default. Run `uv run pytest -n 0` for a serial run.
 
 See [gnssio documentation](docs/gnssio/index.md) and its coverage matrix for supported
 versions and limits. See [gsdcio documentation](docs/gsdcio/index.md) for Google
-Smartphone Decimeter Challenge tables, logs and trip discovery. No positioning
-solver is included.
+Smartphone Decimeter Challenge tables, logs and trip discovery.
 
-Reserved subpackages (no implementations yet):
+Positioning subpackages:
 
-- `pygnss.frontend`: GNSS observation models and physical corrections.
-- `pygnss.backend`: numerical estimation and external solver adapters.
-- [`pygnss.rtk`](docs/rtk/index.md): receiver-independent relative positioning workflows.
-- [`pygnss.gsdcgo`](docs/gsdcgo/index.md): GSDC positioning workflows.
+- `pygnss.frontend`: GNSS observation models, starting with GPS LNAV orbit and clock.
+- `pygnss.backend`: numerical estimation, starting with weighted least squares.
+- [`pygnss.rtk`](docs/rtk/index.md): GPS L1 code double-difference positioning.
+- [`pygnss.gsdcgo`](docs/gsdcgo/index.md): GSDC positioning workflow scaffold.
 
 The optional `backend` extra declares FilterPy and GTSAM 4.3 or newer. On a
 platform with a compatible GTSAM distribution, install it with

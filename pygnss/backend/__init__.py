@@ -1,5 +1,5 @@
-"""Placeholder for numerical GNSS estimation.
+"""Numerical GNSS estimation.
 
-Planned scope: Kalman filtering, factor graph optimization, and adapters for
-external solvers such as GTSAM.
+Weighted least squares is available in `wls`. Kalman filtering, factor graph
+optimization and external solver adapters are not yet implemented here.
 """

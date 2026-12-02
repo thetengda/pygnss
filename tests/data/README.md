@@ -11,8 +11,18 @@ uv run pytest --real-data -q -rs
 The downloader uses curl, checks gzip integrity, installs files atomically, and
 records the URLs in [manifest.json](manifest.json). The optional `--group` flag
 selects one or more groups: `igs`, `rinex`, `legacy`, `antenna`, `aux`, `realtime`,
-`revisions`, `code-clk`, `code-tro`, or `wum`. Files go under `tests/data/archives`, which is ignored by Git. Do not
+`revisions`, `code-clk`, `code-tro`, `rtk-zimmerwald`, or `wum`. Files go under `tests/data/archives`, which is ignored by Git. Do not
 commit or redistribute the downloaded originals. Check the source terms first.
+
+The `rtk-zimmerwald` group pins two BKG RINEX observation files (ZIM2 and
+ZIMM) and the matching IGS daily broadcast NAV for 2025-001. These files
+reproduce the [18.771 m static RTK baseline check](../../docs/rtk/index.md#first-real-data-check).
+Use `uv run python tests/data/fetch.py --group rtk-zimmerwald` to fetch or
+verify the three archives. Run the full-day regression with
+`uv run pytest --real-data -n 0 -q tests/test_rtk_real.py` when the whole
+archive catalog is installed. With only the Zimmerwald group installed, omit
+`--real-data`. Compact RINEX decoding requires the Hatanaka extra.
+
 
 Wuhan University's [PRIDE-PPPAR](https://github.com/PrideLab/PRIDE-PPPAR)
 lists `ftps://bdspride.com/wum/` as the WUM archive. The suite uses GPS week

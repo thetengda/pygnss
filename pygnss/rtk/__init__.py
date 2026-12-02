@@ -1,5 +1,5 @@
-"""Receiver-independent relative positioning workflows.
+"""Short-baseline relative positioning from synchronous receiver observations."""
 
-This package is a scaffold for RTK and forward PPK. It does not yet provide
-a RINEX processing entry point or a positioning solver.
-"""
+from .rinex import CodeConfig, run_rinex
+
+__all__ = ["CodeConfig", "run_rinex"]

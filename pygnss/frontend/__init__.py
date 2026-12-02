@@ -1,6 +1,6 @@
-"""Placeholder for GNSS observation models and physical corrections.
+"""GNSS observation models and physical corrections.
 
-Planned scope: satellite position and clock computation, antenna PCO/PCV,
-station displacement (including solid Earth tides), tropospheric delay,
-carrier-phase wind-up, and observation biases.
+GPS LNAV orbit and L1 clock computation are available in `gps`. Antenna
+corrections, station displacement, troposphere, phase wind-up and general
+observation biases are not yet modeled.
 """

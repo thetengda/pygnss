@@ -1,0 +1,75 @@
+"""GPS L1 code double-difference regression on an independent surveyed baseline."""
+
+from math import cos, isfinite, radians, sin, sqrt
+from statistics import mean
+
+import pytest
+
+from pygnss.gnssio import Epoch, TimeSystem
+from pygnss.rtk import run_rinex
+
+# Antenna reference points in CHTRF/ETRF93, published by swisstopo:
+# https://pnac.swisstopo.admin.ch/pages/en/zimm.html
+# https://pnac.swisstopo.admin.ch/pages/en/zim2.html
+BASE = (4331297.348, 567555.639, 4633133.728)
+ROVER = (4331300.160, 567537.081, 4633133.510)
+LAT = radians(46 + 52 / 60 + 37.526842 / 3600)
+LON = radians(7 + 27 / 60 + 54.097423 / 3600)
+
+
+def _enu(xyz):
+    """Rotate ECEF error into ENU about the published rover antenna coordinates.
+
+    t = cos(lon)*dx + sin(lon)*dy, E = -sin(lon)*dx + cos(lon)*dy,
+    N = -sin(lat)*t + cos(lat)*dz, U = cos(lat)*t + sin(lat)*dz.
+    Angles are radians; input XYZ and output E/N/U are in meters.
+    """
+    dx, dy, dz = (x - ref for x, ref in zip(xyz, ROVER, strict=True))
+    t = cos(LON) * dx + sin(LON) * dy
+    return (
+        -sin(LON) * dx + cos(LON) * dy,
+        -sin(LAT) * t + cos(LAT) * dz,
+        cos(LAT) * t + sin(LAT) * dz,
+    )
+
+
+def test_zimmerwald_gps_l1_code_short_baseline(archived):
+    """Solve the entire real 30 s day without using rover truth as an initial position."""
+    rover = archived("rtk-zimmerwald/ZIM200CHE_R_20250010000_01D_30S_MO.crx.gz")
+    base = archived("rtk-zimmerwald/ZIMM00CHE_R_20250010000_01D_30S_GO.crx.gz")
+    nav = archived("rtk-zimmerwald/BRDC00IGS_R_20250010000_01D_MN.rnx.gz")
+    pytest.importorskip("hatanaka")
+    results = run_rinex(rover, base, nav, base_ecef=BASE)
+
+    expected = [
+        Epoch(2025, 1, 1, t // 3600, t % 3600 // 60, t % 60, TimeSystem.GPS)
+        for t in range(0, 86400, 30)
+    ]
+    assert [result.epoch for result in results] == expected
+    errors = []
+    residuals = []
+    for result in results:
+        assert result.status == "code_dd", result.epoch
+        assert result.ecef_m is not None
+        assert all(isfinite(value) for value in result.ecef_m)
+        errors.append(_enu(result.ecef_m))
+        assert result.reference_satellite in result.satellites
+        assert {row.satellite for row in result.residuals} == set(result.satellites) - {
+            result.reference_satellite
+        }
+        assert len(result.residuals) == len(result.satellites) - 1 >= 3
+        for row in result.residuals:
+            assert row.residual_m == pytest.approx(row.observed_m - row.modeled_m, abs=1e-9)
+            residuals.append(row.residual_m)
+
+    # Rounded release guards leave margin around observed performance
+    # (E/N/U 0.082/0.098/0.187 m; DD residual RMS 0.146 m).
+    e_rms = sqrt(mean(e**2 for e, _, _ in errors))
+    n_rms = sqrt(mean(n**2 for _, n, _ in errors))
+    u_rms = sqrt(mean(u**2 for _, _, u in errors))
+    assert (e_rms, n_rms, u_rms) == pytest.approx((0.082, 0.098, 0.187), abs=0.04)
+    assert sqrt(e_rms**2 + n_rms**2) < 0.16
+    assert sqrt(e_rms**2 + n_rms**2 + u_rms**2) < 0.28
+    assert all(isfinite(v) for v in residuals)
+    assert sqrt(mean(v**2 for v in residuals)) < 0.20
+    assert max(abs(v) for v in residuals) < 2.50
