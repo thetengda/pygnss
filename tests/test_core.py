@@ -45,7 +45,7 @@ def test_zip_select_and_nested():
 
 def test_unsupported_writer_and_truncated_compression(tmp_path):
     with pytest.raises(g.UnsupportedFormatError):
-        g.write({}, tmp_path / "unused.clk")
+        g.write({}, tmp_path / "unused.atx")
     report = g.validate(BytesIO(b"\x1f\x8b"), format="json")
     assert not report.is_valid and report.errors[0].category == "compression"
 

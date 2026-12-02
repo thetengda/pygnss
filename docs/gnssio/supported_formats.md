@@ -13,7 +13,7 @@ not that `read()` returns a lazy object.
 | RINEX MET 2.x, 3.x, 4.x | Partial | No | Yes | BKG 2.00/3.05 and GFZ 4.00 archive days | [IGS RINEX](https://files.igs.org/pub/data/format/); additional revisions and sensor fields not exhaustively checked |
 | CRINEX 1.0 / 3.0 | Partial | Codec helper | No | Real CRINEX 3 and 2.10 observation round-trip via CRINEX 1 | [RNXCMP](https://terras.gsi.go.jp/ja/crx2rnx.html); optional Hatanaka extra, whole file, RNXCMP 4.1.0 rejects RINEX 4.02 high-precision OBS |
 | SP3-a/c/d | Partial | Yes | Yes | Real c/d numeric cross-check and round trips; SP3-a synthetic | [IGS SP3](https://files.igs.org/pub/data/format/); writer requires parsed header/layout, not arbitrary generated orbits |
-| CLK 3.00 / 3.02 / 3.04 | Partial | No | Yes | Real 3.00, QZSS 3.02 and CODE 3.04 (30 s / 5 s) | [IGS CLK](https://files.igs.org/pub/data/format/); source time scale retained |
+| CLK 3.00 / 3.02 / 3.04 | Partial | Yes | Yes | Real 3.00, QZSS 3.02 and CODE 3.04 (30 s / 5 s) | [IGS CLK](https://files.igs.org/pub/data/format/); writer keeps source revision, time scale and header; no header synthesis |
 | ANTEX 1.4 / 2.0 | Partial | No | Yes | Real IGS 1.4 and v2 receiver/satellite; CODE/GAIN synthetic | [IGS ANTEX](https://files.igs.org/pub/data/format/); reader only |
 | IONEX 1.0 | Partial | No | Yes | Real CODE TEC/RMS; HEIGHT and missing sentinel tests | [IGS IONEX](https://files.igs.org/pub/data/format/ionex1.pdf); auxiliary DCB raw, no interpolation |
 | IGS ERP v2 | Partial | No | Yes | Real archive and independent numeric comparison | [IGS ERP](https://files.igs.org/pub/data/format/erp.txt); IERS EOP is separate |
@@ -40,5 +40,5 @@ not that `read()` returns a lazy object.
 | Leap-seconds.list | Partial | No | N/A | Known independent transition and epoch anchors | [IANA tzdata](https://data.iana.org/time-zones/tzdb/leap-seconds.list); caller supplies current table, no network on import |
 | UBX, SBF, NovAtel OEM, Trimble RT17 | Planned | No | No | None | Optional receiver extensions; no generic signatures that imply support |
 
-SP3 is the only scientific writer exposed through `gnssio.write()`. To use the
+SP3 and CLK writers are exposed through `gnssio.write()`. To use the
 Hatanaka encoder, import `compress_crinex` from `pygnss.gnssio.formats.rinex`.

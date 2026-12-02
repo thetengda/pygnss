@@ -79,3 +79,77 @@ def test_clk_304_requires_time_system_only_in_strict_mode():
     with pytest.raises(ParseError, match="requires TIME SYSTEM ID"):
         ClockReader.parse(StringIO(raw))
     assert ClockReader.parse(StringIO(raw), strict=False).records[0].epoch.system is TimeSystem.UNKNOWN
+
+
+@pytest.mark.parametrize("version", ["3.00", "3.02", "3.04"])
+def test_clk_write_round_trip(version, tmp_path):
+    """Write fixed-column CLK records, preserving headers, zeros and absent sigmas."""
+    from pygnss import gnssio
+
+    identifier = "WTZR00DEU" if version == "3.04" else "WTZR"
+    data = gnssio.read(StringIO(_clock(version, [
+        f"AR {identifier} 2016 12 31 23 59 60.200000 6 -1.234567890123E-08 0",
+        " 1E-12 0 -1E-22 2E-23",
+        "AS G01 2016 12 31 23 59 60.200000 1 2.123456789012E-07",
+    ], "UTC")))
+    out = StringIO()
+    gnssio.write(data, out, format="clk")
+    lines = out.getvalue().splitlines()
+    prefix = 5 if version == "3.04" else 0
+    row = lines[-3]
+    assert row[8 + prefix:12 + prefix] == "2016"
+    assert row[24 + prefix:34 + prefix] == " 60.200000"
+    assert row[40 + prefix:59 + prefix] == "-1.234567890123E-08"
+    assert lines[-2][0].isspace()
+    assert gnssio.read(StringIO(out.getvalue())) == data
+    path = tmp_path / "rewritten.clk.gz"
+    gnssio.write(data, path)
+    assert path.read_bytes()[:2] == b"\x1f\x8b"
+    assert gnssio.read(path) == data
+
+
+@pytest.mark.parametrize(
+    ("edit", "reason"),
+    [
+        ({"rate_s_per_s": Decimal("1e-12")}, "omit a value"),
+        ({"bias_s": Decimal("1.2345678901234e-8")}, "exactly in E19.12"),
+        ({"bias_s": Decimal("NaN")}, "finite Decimal"),
+        ({"identifier": "LONGSTATION"}, "identifier"),
+        ({"data_type": "CR"}, "source header"),
+    ],
+)
+def test_clk_write_rejects_invalid_edits_without_replacing_path(tmp_path, edit, reason):
+    """Reject changes that cannot be represented without losses or header edits."""
+    from dataclasses import replace
+
+    from pygnss import gnssio
+
+    data = gnssio.read(StringIO(_clock("3.02", [
+        "AS G01 2025 01 01 00 00 0.000000 1 1.0",
+    ])))
+    changed = replace(data, records=(data.records[0], replace(data.records[0], **edit)))
+    path = tmp_path / "existing.clk"
+    path.write_bytes(b"keep this file intact")
+    with pytest.raises(ParseError, match=reason):
+        gnssio.write(changed, path)
+    assert path.read_bytes() == b"keep this file intact"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_clk_write_rejects_epoch_scale_and_submicrosecond_edits():
+    """Never change a record's declared time scale or silently round its epoch."""
+    from dataclasses import replace
+
+    from pygnss import gnssio
+
+    data = gnssio.read(StringIO(_clock("3.00", [
+        "AS G01 2025 01 01 00 00 0.000000 1 1.0",
+    ])))
+    record, = data.records
+    for epoch, reason in (
+        (replace(record.epoch, system=TimeSystem.UTC), "time system"),
+        (replace(record.epoch, second=Decimal("0.0000001")), "CLK epoch"),
+    ):
+        changed = replace(data, records=(replace(record, epoch=epoch),))
+        with pytest.raises(ParseError, match=reason):
+            gnssio.write(changed, StringIO(), format="clk")
