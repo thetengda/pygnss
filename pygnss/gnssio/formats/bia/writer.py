@@ -65,12 +65,15 @@ def _row(edited: "Bias", original: "Bias | None", system) -> str:
         edited, **{attr: getattr(original, attr) for attr in fields}
     ) != original:
         raise ParseError("Bias-SINEX source row identifiers, validity and unit are immutable")
-    changed = original is not None and edited != original
+    validate_uncertainties = original is None or edited != original
     if not edited.kind or not edited.unit or edited.value is None:
         raise ParseError("Bias-SINEX bias label, unit and value are required")
-    if changed and edited.standard_deviation is None:
-        raise ParseError("Bias-SINEX standard_deviation is required for an edited row")
-    if edited.slope is None and edited.slope_standard_deviation is not None and changed:
+    if validate_uncertainties and edited.standard_deviation is None:
+        raise ParseError("Bias-SINEX standard_deviation is required for a new or edited row")
+    if (
+        validate_uncertainties and edited.slope is None
+        and edited.slope_standard_deviation is not None
+    ):
         raise ParseError("Bias-SINEX slope_standard_deviation requires a slope")
     values = []
     for attr, start, stop, digits in _COLUMNS:
@@ -81,7 +84,7 @@ def _row(edited: "Bias", original: "Bias | None", system) -> str:
             continue
         if not isinstance(value, Decimal) or not value.is_finite():
             raise ParseError(f"Bias-SINEX {attr} must be a finite Decimal")
-        if "deviation" in attr and value < 0 and changed:
+        if "deviation" in attr and value < 0 and validate_uncertainties:
             raise ParseError(f"Bias-SINEX {attr} must not be negative")
         values.append(_encoded(value, digits, width, attr))
     extension = edited.extension

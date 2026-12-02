@@ -131,3 +131,42 @@ def test_erp_rejects_nonrepresentable_values(tmp_path, column, value):
     with pytest.raises(ParseError, match=column):
         gnssio.write(changed, path)
     assert path.read_bytes() == b"keep"
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"standard_deviation": None}, "standard_deviation is required"),
+        (
+            {"standard_deviation": Decimal("0.01"), "slope_standard_deviation": Decimal("0.01")},
+            "requires a slope",
+        ),
+    ],
+)
+def test_bia_source_free_enforces_numeric_consistency(tmp_path, fields, message):
+    """Do not grant legacy compatibility to rows with no source to compare."""
+    data = gnssio.read(_sample())
+    edited = replace(data.biases[0], slope=None, **fields)
+    path = tmp_path / "existing.bia"
+    path.write_bytes(b"keep")
+    with pytest.raises(ParseError, match=message):
+        gnssio.write(replace(data, source_lines=(), biases=(edited,)), path)
+    assert path.read_bytes() == b"keep"
+
+
+@pytest.mark.parametrize("location", ["body", "map"])
+@pytest.mark.parametrize("label", [" END OF FILE", " EXPONENT ", "\tSTART OF TEC MAP"])
+def test_ionex_rejects_padded_structural_labels(tmp_path, location, label):
+    """Apply the same label boundaries as the reader before allowing extra records."""
+    data = gnssio.read(StringIO(ionex()), format="ionex")
+    records = ((label, "1"), ("COMMENT", "keep as metadata"))
+    if location == "body":
+        edited = replace(data, extra_records=records)
+    else:
+        first, *rest = data.maps
+        edited = replace(data, maps=(replace(first, extra_records=records), *rest))
+    path = tmp_path / "existing.inx.gz"
+    path.write_bytes(b"keep")
+    with pytest.raises(ParseError, match="unexpected IONEX extra record"):
+        gnssio.write(edited, path)
+    assert path.read_bytes() == b"keep"

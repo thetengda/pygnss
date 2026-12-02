@@ -47,7 +47,8 @@ def _epoch(value: Epoch) -> str:
 
 def _extra(records: tuple[tuple[str, str], ...]):
     for label, value in records:
-        if label.startswith(("START OF ", "END OF ")) or label in {
+        normalized = label.strip()
+        if normalized.startswith(("START OF ", "END OF ")) or normalized in {
             "EPOCH OF CURRENT MAP", "EXPONENT", "LAT/LON1/LON2/DLON/H"
         }:
             raise ParseError(f"unexpected IONEX extra record: {label}")

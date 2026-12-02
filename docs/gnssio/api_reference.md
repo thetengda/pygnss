@@ -114,9 +114,10 @@ gnssio.write(biases, "rewritten.BIA.gz")
 Bias-SINEX 1.00 generates solution rows from typed identifiers, validity epochs,
 native bias values, standard deviations and slopes. Opaque extensions, blocks and
 legacy comment bytes can be retained. With a source file, its row identities, units
-and validity must not change; numeric edits must fit exactly and supply a standard
-deviation. A slope standard deviation requires a slope for edited source rows. The typed
-description must agree with the emitted description block, even without source text.
+and validity must not change. Numerical fields must fit exactly. Edited rows and
+rows without source text must supply a standard deviation and cannot supply a
+slope standard deviation without a slope. The typed description must agree with
+the emitted description block, even without source text.
 Unedited legacy blank uncertainties remain blank. WUM's end-of-day GPS spelling
 is normalized to the next day's midnight without changing the epoch. Output uses LF.
 
