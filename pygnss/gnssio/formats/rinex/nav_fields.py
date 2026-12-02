@@ -1,4 +1,4 @@
-"""Named views of RINEX 4 navigation cells; source units and blanks are retained."""
+"""Named views of RINEX navigation cells; source units and blanks are retained."""
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -101,6 +101,55 @@ _EPH = {
     ("I", "L1NV"): (_CLOCK, *_NAVIC_L1NV),
     ("S", "SBAS"): ("clock_bias:s relative_frequency_bias:s/s transmission_time:s", *_SBAS),
 }
+_LEGACY_PROFILES = {
+    "G": (_CLOCK, *_GPS_LNAV),
+    "E": (_CLOCK, *_GAL),
+    "C": (_CLOCK, *_BDS_LEGACY),
+    "J": (_CLOCK, *_GPS_LNAV[:-1], "transmission_time:s fit_interval_flag"),
+    "I": (_CLOCK, *_NAVIC_LNAV),
+    "S": _EPH[("S", "SBAS")],
+    "R": _EPH[("R", "FDMA")][:-1],
+}
+
+
+def _legacy_layout(version: str | None, system: str) -> tuple[str, ...] | None:
+    """Select published 2.x/3.x records without inventing message labels."""
+    if version in {"2.00", "2.01", "2.10", "2.11", "2.12"}:
+        # GPS added a fit interval in 2.10. Until then the cell was spare.
+        if system == "G":
+            return (
+                (_CLOCK, *_GPS_LNAV[:-1], "transmission_time:s")
+                if version < "2.10" else _LEGACY_PROFILES["G"]
+            )
+        if system == "R":
+            return _LEGACY_PROFILES["R"]
+        if system == "S" and version >= "2.10":
+            # 2.10 uses GPS seconds of day and an accuracy code. 2.11
+            # redefines time as seconds of week, URA in metres and adds IODN.
+            if version == "2.10":
+                return ("clock_bias:s relative_frequency_bias:s/s frame_time:s",
+                        *_state("sv_health", "ura_code", "-"))
+            return _LEGACY_PROFILES["S"]
+        if version == "2.12" and system == "E":
+            return _LEGACY_PROFILES["E"]
+        if version == "2.12" and system == "J":
+            return (
+                _CLOCK, *_GPS_LNAV[:4], "idot:rad/s codes_l2 gps_week -",
+                _GPS_LNAV[5], _GPS_LNAV[6],
+            )
+        return None
+    if version not in {"3.00", "3.01", "3.02", "3.03", "3.04", "3.05"}:
+        return None
+    if system == "R" and version == "3.05":
+        return _EPH[("R", "FDMA")]
+    if system == "J" and version == "3.02":
+        qzss = _LEGACY_PROFILES["J"]
+        return (*qzss[:5], "idot:rad/s codes_l2 gps_week -", *qzss[6:])
+    if (system in {"C", "J"} and version < "3.02") or (system == "I" and version < "3.03"):
+        return None
+    return _LEGACY_PROFILES.get(system)
+
+
 _STO_MESSAGES = {"LNAV", "FDMA", "IFNV", "D1D2", "SBAS", "CNVX", "L1NV", "LXOC"}
 _EOP_MESSAGES = {"LNAV", "CNVX", "L1NV", "LXOC"}
 _EOP = (
@@ -152,16 +201,19 @@ def _bind(layout, rows) -> tuple[NavigationField, ...]:
 
 
 def describe_navigation(record: "NavigationRecord") -> tuple[NavigationField, ...]:
-    """Describe a known RINEX 4 layout, without inferring names for unknown messages."""
-    source, message = record.source[0], record.message_type
+    """Describe a known layout, without inferring names for unknown messages."""
+    source, message = record.source[:1], record.message_type
     kind, subtype = record.record_type, record.subtype
     rows = (record.clock_fields, *record.orbit_lines)
     layout = None
     if kind == "EPH" and subtype is None:
-        layout = _EPH.get((source, message))
+        layout = (
+            _legacy_layout(record.rinex_version, source) if message is None
+            else _EPH.get((source, message))
+        )
     elif kind == "ION":
         layout = _ION.get((source, message, subtype))
-    elif kind == "EOP" and source in "GRCJI" and message in _EOP_MESSAGES and subtype is None:
+    elif kind == "EOP" and source in {"G", "R", "C", "J", "I"} and message in _EOP_MESSAGES and subtype is None:
         layout = _EOP
     elif kind == "STO" and message in _STO_MESSAGES and subtype is None and len(rows) == 2:
         header = record.raw_lines[1]

@@ -97,7 +97,7 @@ def test_rinex_nav_v3_glonass_extra_line_305():
     assert a.source == "R01" and a.epoch.system is TimeSystem.GLO
     assert a.clock_fields == (-1e-5, 2e-12, 0.0)
     assert a.orbit_lines[-1] == (-1.0, 2.0, 0.0, -7.0)
-    assert a.named_fields == ()
+    assert {field.name for field in a.named_fields} >= {"delta_tau", "status_flags"}
     with pytest.raises(ParseError, match="continuation"):
         RinexReader.parse(StringIO(source[: -len(orbit)]))
 

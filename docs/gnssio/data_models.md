@@ -44,5 +44,19 @@ Named EPH layouts cover GPS/QZSS LNAV, CNAV and CNV2; Galileo INAV and FNAV;
 GLONASS FDMA, L1OC and L3OC; BeiDou D1, D2 and CNV1/2/3; NavIC LNAV and
 L1NV; and SBAS. Known STO/EOP and Klobuchar, NeQuick, BDGIM and GLONASS LXOC ION
 layouts are also named. GPS CNV2, GLONASS L1OC/L3OC and NavIC L1NV ephemerides,
-and GLONASS LXOC ionosphere coefficients are not present in the current mixed real archive. Unknown layouts, incompatible row counts
-and RINEX 2/3 records return an empty named view.
+and GLONASS LXOC ionosphere coefficients are not present in the current mixed real archive.
+
+Legacy navigation records expose their source revision as `rinex_version` and leave
+`message_type` and `subtype` unset. RINEX 2.x names GPS, GLONASS and the published
+2.10/2.11 SBAS layouts, plus the 2.12 Galileo and QZSS extension layouts. RINEX 3.x
+names GPS, Galileo, GLONASS, BeiDou, QZSS, SBAS and NavIC where supported by the
+source revision. GPS fit interval is not named before 2.10. GLONASS 3.05 adds status
+flags, group delay difference, accuracy index and health flags. Dashes/spares and
+unverified legacy extensions are never assigned a meaning.
+Unknown layouts and incompatible row counts return an empty named view.
+
+See the IGS [RINEX 2.00](https://files.igs.org/pub/data/format/rinex2.txt),
+[RINEX 2.10 announcement](https://lists.igs.org/pipermail/igsmail/1999/003736.html),
+[RINEX 2.11](https://files.igs.org/pub/data/format/rinex211.txt), and
+[RINEX 3.05 appendix](https://files.igs.org/pub/data/format/rinex305.pdf#page=69);
+for the 2.12 extensions see the [JAXA layout, tables A20/A22](https://www.yumpu.com/en/document/view/24452965/rinex-212-qzss-extention).

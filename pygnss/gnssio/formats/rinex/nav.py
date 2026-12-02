@@ -1,7 +1,7 @@
 """RINEX navigation messages with fixed-grid values in source order and units."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
 from ...models.time import Epoch
@@ -26,10 +26,11 @@ class NavigationRecord:
     clock_fields: tuple[float | None, ...]
     orbit_lines: tuple[tuple[float | None, ...], ...]
     raw_lines: tuple[str, ...]
+    rinex_version: str | None = field(default=None, kw_only=True, compare=False)
 
     @property
     def named_fields(self) -> tuple[NavigationField, ...]:
-        """Return named native-unit fields for supported RINEX 4 message layouts."""
+        """Return named native-unit fields for supported navigation layouts."""
         return describe_navigation(self)
 
     @property
@@ -44,12 +45,15 @@ def _fields(row: str, start: int, n: int) -> tuple[float | None, ...]:
     return tuple(number(row[start + 19 * i : start + 19 * (i + 1)]) for i in range(n))
 
 
-def _eph(src, message, subtype, rows, *, legacy=False, header_line=None):
+def _eph(src, message, subtype, rows, *, version, legacy=False, header_line=None):
     first = rows[0]
     prefix = 22 if legacy else 23
     start = 2 if legacy else 3
-    epoch = calendar(first[start:prefix].split(), _NAV_SYSTEMS[src[0]], short_year=legacy)
+    short_year = legacy or (version == "2.12" and src[0] == "J")
+    epoch = calendar(first[start:prefix].split(), _NAV_SYSTEMS[src[0]], short_year=short_year)
     prefix_id = first[:start].strip()
+    if version == "2.12" and not legacy:
+        prefix_id = f"{prefix_id[0]}{int(prefix_id[1:]):02d}"
     if not legacy and prefix_id != src:
         raise ValueError(f"epoch satellite {prefix_id!r} differs from {src}")
     clock = _fields(first, prefix, 3)
@@ -60,7 +64,9 @@ def _eph(src, message, subtype, rows, *, legacy=False, header_line=None):
         raise ValueError("expected fixed-column ephemeris continuation")
     orbits = tuple(_fields(row, indent, 4) for row in rows[1:])
     raw = tuple(rows) if header_line is None else (header_line, *rows)
-    return NavigationRecord("EPH", src, message, subtype, epoch, clock, orbits, raw)
+    return NavigationRecord(
+        "EPH", src, message, subtype, epoch, clock, orbits, raw, rinex_version=version
+    )
 
 
 def _iter_legacy(lines: Lines, header: RinexHeader):
@@ -69,7 +75,14 @@ def _iter_legacy(lines: Lines, header: RinexHeader):
         if not first.strip():
             continue
         try:
-            if short:
+            prefixed_v2 = (
+                header.version == "2.12" and header.system in {"E", "J"}
+                and first[:1] == header.system
+            )
+            numeric_prn = short and not prefixed_v2
+            if prefixed_v2:
+                src = f"{first[0]}{int(first[1:3]):02d}"
+            elif numeric_prn:
                 if not header.system or header.system not in _NAV_SYSTEMS:
                     raise ValueError("missing RINEX 2 navigation system")
                 src = f"{header.system}{int(first[:2]):02d}"
@@ -83,12 +96,12 @@ def _iter_legacy(lines: Lines, header: RinexHeader):
                 count = 3 if src[0] == "S" else 7
             rows = [first]
             rows.extend(lines.require("ephemeris continuation") for _ in range(count))
-            yield _eph(src, None, None, rows, legacy=short)
+            yield _eph(src, None, None, rows, version=header.version, legacy=numeric_prn)
         except (ValueError, InvalidOperation) as exc:
             raise lines.error(str(exc)) from exc
 
 
-def _iter_modern(lines: Lines):
+def _iter_modern(lines: Lines, version: str):
     line = next(lines, None)
     while line is not None:
         if not line.strip():
@@ -125,7 +138,7 @@ def _iter_modern(lines: Lines):
                 }.get(message, 2)
                 if len(src) != 3 or len(rows) < minimum:
                     raise ValueError(f"truncated or invalid EPH {src}/{message}")
-                yield _eph(src, message, subtype, rows, header_line=marker)
+                yield _eph(src, message, subtype, rows, version=version, header_line=marker)
             elif kind in {"STO", "EOP", "ION"}:
                 if (kind, src[0], message, subtype) == ("ION", "R", "LXOC", None):
                     if len(rows) != 1:
@@ -139,10 +152,14 @@ def _iter_modern(lines: Lines):
                 values0 = () if kind == "STO" else _fields(rows[0], 23, 3)
                 other = tuple(_fields(row, 4, 4) for row in rows[1:])
                 yield NavigationRecord(
-                    kind, src, message, subtype, epoch, values0, other, (marker, *rows)
+                    kind, src, message, subtype, epoch, values0, other, (marker, *rows),
+                    rinex_version=version,
                 )
             else:
-                yield NavigationRecord(kind, src, message, subtype, None, (), (), (marker, *rows))
+                yield NavigationRecord(
+                    kind, src, message, subtype, None, (), (), (marker, *rows),
+                    rinex_version=version,
+                )
         except (ValueError, InvalidOperation) as exc:
             raise lines.error(str(exc)) from exc
 
@@ -150,6 +167,6 @@ def _iter_modern(lines: Lines):
 def iter_navigation(lines: Lines, header: RinexHeader):
     """Yield raw-and-typed navigation messages using their version's framing."""
     if header.version[0] == "4":
-        yield from _iter_modern(lines)
+        yield from _iter_modern(lines, header.version)
     else:
         yield from _iter_legacy(lines, header)

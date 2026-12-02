@@ -218,7 +218,10 @@ def read_header(lines: Lines) -> RinexHeader:
     major = int(version[0])
     kind = first.value[20:21]
     system = first.value[40:41].strip() or None
-    if major == 2 and kind in {"N", "G", "L", "H", "J", "B", "I", "C"}:
+    if version == "2.12" and kind == "N" and system in {"E", "J"}:
+        # The 2.12 extensions use N with an explicit constellation marker.
+        pass
+    elif major == 2 and kind in {"N", "G", "L", "H", "J", "B", "I", "C"}:
         system = {"N": "G", "G": "R", "L": "E", "H": "S", "J": "J", "B": "C", "I": "I", "C": "C"}[
             kind
         ]
