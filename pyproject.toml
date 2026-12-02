@@ -23,6 +23,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["pygnss"]
 
+[tool.hatch.build.targets.sdist]
+exclude = ["/tests/data/archives"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
