@@ -1,0 +1,38 @@
+[project]
+name = "pygnss"
+version = "0.1.0"
+description = "Scientific GNSS data I/O"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+hatanaka = ["hatanaka>=2.8,<3"]
+yaml = ["PyYAML>=6,<7"]
+compress = ["unlzw3>=0.2,<1"]
+xml = ["lxml>=5,<7"]
+rtcm = ["pyrtcm>=1.1.9,<2"]
+
+[dependency-groups]
+dev = ["pytest>=8,<10", "ruff>=0.12,<1"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pygnss"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+
+[tool.ruff.lint]
+extend-select = ["D100", "D101", "D102", "D103", "D104", "D105", "D107"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*.py" = ["D"]

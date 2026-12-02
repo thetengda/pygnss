@@ -1,0 +1,13 @@
+# pygnss
+
+Scientific GNSS data input and output for Python. This project is developed and tested
+using native Windows Python managed by uv.
+
+```powershell
+uv sync
+uv run pytest
+uv build
+```
+
+See [gnssio documentation](docs/gnssio/index.md) and its coverage matrix for supported
+versions and limits. No positioning solver is included.
