@@ -78,9 +78,10 @@ def run_rinex(
 
     Supply base antenna-reference ECEF in meters. The optional initial
     rover XYZ defaults to base XYZ. Pair epochs at t_r = t_b; unpaired
-    epochs are omitted. Among healthy LNAV records satisfying
+    epochs are omitted. Among LNAV records satisfying
     |t_r - Toe_abs| <= fit_half_s, choose the closest Toe_abs, breaking
-    ties with the newest Toc. Correct each station's code independently:
+    ties with the newest Toc. Omit the satellite if the selected record
+    reports nonzero health. Correct each station's code independently:
 
         P_corr = P_raw + c * dt_sv,L1
         var_sd = sigma_zenith**2 * (sin(el_r)**(-2) + sin(el_b)**(-2))
@@ -96,7 +97,7 @@ def run_rinex(
         solve_code_epoch(
             r.epoch, (o.code for o in links), base_ecef=base_ecef, initial_ecef=position
         )
-        for r, _, links in _epoch_links(rover_obs, base_obs, nav, base_ecef, position, config)
+        for r, links, _ in _epoch_links(rover_obs, base_obs, nav, base_ecef, position, config)
     )
 
 
@@ -125,8 +126,8 @@ def run_static_float(
     position = base_ecef if initial_ecef is None else initial_ecef
     solver = StaticFloat(base_ecef, max_gap_s=max_gap_s, slip_threshold_m=slip_threshold_m)
     return tuple(
-        solver.step(r.epoch, links, initial_ecef=position, reset=r.flag == 1 or b.flag == 1)
-        for r, b, links in _epoch_links(
+        solver.step(r.epoch, links, initial_ecef=position, reset=reset)
+        for r, links, reset in _epoch_links(
             rover_obs,
             base_obs,
             nav,
@@ -139,14 +140,45 @@ def run_static_float(
 
 
 def _phases(epoch):
-    """Return GPS L1C phase cycles and LLI; reject bit 1 (half-cycle ambiguity)."""
+    """Return valid GPS L1C phase in cycles, rejecting bit 1 (half-cycle ambiguity)."""
     return {
-        s.satellite: (o.value, o.lli or 0)
+        s.satellite: o.value
         for s in epoch.satellites
         if s.satellite.startswith("G")
         for o in s.signals
         if o.code == "L1C" and not o.is_missing and isfinite(o.value) and not (o.lli or 0) & 2
     }
+
+
+def _paired_epochs(rover, base, *, track_phase):
+    """Pair exact GPST tags, retaining phase breaks up to each common epoch."""
+    rovers, bases = iter(_epochs(rover)), iter(_epochs(base))
+    r_item, b_item = next(rovers, None), next(bases, None)
+    reset = False
+    lost = set()
+    while r_item is not None and b_item is not None:
+        rt, r = r_item
+        bt, b = b_item
+        if track_phase:
+            for row, consumed in ((r, rt <= bt), (b, bt <= rt)):
+                if not consumed:
+                    continue
+                reset |= row.flag == 1
+                lost.update(
+                    sat.satellite
+                    for sat in row.satellites
+                    if sat.satellite.startswith("G")
+                    for obs in sat.signals
+                    if obs.code == "L1C" and (obs.lli or 0) & 1
+                )
+        if rt == bt:
+            yield rt, r, b, reset, frozenset(lost)
+            reset = False
+            lost.clear()
+        if rt <= bt:
+            r_item = next(rovers, None)
+        if bt <= rt:
+            b_item = next(bases, None)
 
 
 def _epoch_links(rover_obs, base_obs, nav, base_ecef, position, config, *, phase_sigma=None):
@@ -178,24 +210,20 @@ def _epoch_links(rover_obs, base_obs, nav, base_ecef, position, config, *, phase
             continue
         eph.setdefault(lnav.satellite, []).append(lnav)
     if not eph:
-        raise ValueError("no usable healthy GPS LNAV ephemerides")
-    bases = iter(_epochs(base.observations))
-    bnext = next(bases, None)
-    for instant, r in _epochs(rover.observations):
-        while bnext is not None and bnext[0] < instant:
-            bnext = next(bases, None)
-        if bnext is None:
-            break
-        if bnext[0] != instant:
-            continue
-        r_codes, b_codes = _codes(r, signals[0]), _codes(bnext[1], signals[1])
-        r_phase, b_phase = (_phases(r), _phases(bnext[1])) if phase_sigma else ({}, {})
+        raise ValueError("no usable GPS LNAV ephemerides")
+    for instant, r, b, reset, lost in _paired_epochs(
+        rover.observations, base.observations, track_phase=phase_sigma is not None
+    ):
+        r_codes, b_codes = _codes(r, signals[0]), _codes(b, signals[1])
+        r_phase, b_phase = (_phases(r), _phases(b)) if phase_sigma is not None else ({}, {})
         links = []
         for sat in sorted(r_codes.keys() & b_codes.keys() & eph.keys()):
             candidates = [x for x in eph[sat] if abs(instant - x.toe_s) <= x.fit_half_s]
             if not candidates:
                 continue
             chosen = min(candidates, key=lambda x: (abs(instant - x.toe_s), -x.toc_s))
+            if chosen.sv_health != 0:
+                continue
             r_state = chosen.at_code_transmit(instant, r_codes[sat])
             b_state = chosen.at_code_transmit(instant, b_codes[sat])
             r_el = elevation_deg(position, r_state.ecef_m)
@@ -212,12 +240,9 @@ def _epoch_links(rover_obs, base_obs, nav, base_ecef, position, config, *, phase
                 config.zenith_sigma_m**2 * elev_weight,
             )
             if sat in r_phase and sat in b_phase:
-                lr, lli_r = r_phase[sat]
-                lb, lli_b = b_phase[sat]
+                lr, lb = r_phase[sat], b_phase[sat]
                 phase = _L1_WAVELENGTH_M * (lr - lb) + C * (r_state.clock_s - b_state.clock_s)
-                links.append(
-                    PhaseLink(code, phase, phase_sigma**2 * elev_weight, bool((lli_r | lli_b) & 1))
-                )
+                links.append(PhaseLink(code, phase, phase_sigma**2 * elev_weight, sat in lost))
             else:
                 links.append(PhaseLink(code))
-        yield r, bnext[1], links
+        yield r, links, reset

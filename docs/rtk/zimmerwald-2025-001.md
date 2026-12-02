@@ -17,6 +17,21 @@ evaluation. ENU errors are estimated minus surveyed coordinates.
   plus GPS L1C double-difference carrier phase with real-valued ambiguities.
   No integer ambiguity fixing or backward smoothing was applied.
 
+## Reproduce the experiment
+
+From the repository root:
+
+```powershell
+uv sync --extra hatanaka
+uv run python tests/data/fetch.py --group rtk-zimmerwald
+uv run python tools/zimmerwald/replay.py --output-dir tests/data/outputs/zimmerwald
+uv run --with matplotlib python tools/zimmerwald/plot.py --input-dir tests/data/outputs/zimmerwald
+```
+
+The replay reports metrics and saves the three position CSVs and phase
+residuals. The plot command writes three PNGs and a combined PDF into
+the output directory. No archived data or generated output is tracked.
+
 ## Full-day position results
 
 All entries are in millimeters. Horizontal P95 is the 95th percentile of

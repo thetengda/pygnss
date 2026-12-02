@@ -62,17 +62,21 @@ class GpsSatelliteState:
 
 @dataclass(frozen=True, slots=True)
 class GpsLnav:
-    """A healthy GPS broadcast ephemeris on a full-week GPS time axis."""
+    """A GPS broadcast ephemeris on a full-week GPS time axis."""
 
     satellite: str
     toe_s: Decimal
     toc_s: Decimal
     fit_half_s: float
     _values: tuple[float, ...]
+    sv_health: int = 0
 
     @classmethod
     def from_rinex(cls, record: NavigationRecord) -> GpsLnav:
-        """Convert a healthy GPS LNAV record to the continuous GPST time axis.
+        """Convert a GPS LNAV record to the continuous GPST time axis.
+
+        Keep the broadcast health so the caller can reject the selected record
+        without falling back to an older healthy record.
 
         Toe_abs = 604800 * W + Toe, where W is the broadcast full GPS week
         and Toe is seconds of week. Toc_abs is the calendar clock epoch
@@ -93,8 +97,9 @@ class GpsLnav:
             for key in _REQUIRED
         ):
             raise ValueError("missing or nonfinite GPS LNAV fields")
-        if fields["sv_health"] != 0:
-            raise ValueError("unhealthy satellite")
+        health = fields["sv_health"]
+        if int(health) != health or not 0 <= health <= 63:
+            raise ValueError("invalid GPS LNAV health field")
         toc = gps_seconds(record.epoch)
         toe = fields["toe"]
         week = fields["gps_week"]
@@ -111,7 +116,9 @@ class GpsLnav:
             raise ValueError("GPS week is inconsistent with the clock epoch")
         fit = fields.get("fit_interval")
         half = 1800.0 * fit if isinstance(fit, (float, int)) and 1.0 < fit <= 72.0 else 7200.0
-        return cls(record.source, toe_s, toc, half, tuple(float(fields[k]) for k in _REQUIRED))
+        return cls(
+            record.source, toe_s, toc, half, tuple(float(fields[k]) for k in _REQUIRED), int(health)
+        )
 
     def evaluate(self, transmit_gps_s: Decimal) -> GpsSatelliteState:
         """Propagate an LNAV orbit and evaluate the L1 C/A satellite clock.
@@ -139,6 +146,8 @@ class GpsLnav:
         constants. F = -4.442807633e-10 s/sqrt(m) is the relativity coefficient;
         TGD and clock_s are in seconds. XYZ is in transmit-time ECEF, not the
         receiver-time frame. The L1 code correction is +c*clock_s in meters.
+        Newton iteration stops at |E_next - E| < 1e-13 rad, or raises
+        ValueError if not converged after 20 iterations.
         """
         (
             af0,

@@ -29,7 +29,7 @@ build-backend = "hatchling.build"
 packages = ["pygnss"]
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/tests/data/archives"]
+exclude = ["/tests/data/archives", "/tools/cloc-*.exe"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

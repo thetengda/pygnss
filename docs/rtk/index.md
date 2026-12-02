@@ -20,9 +20,10 @@ for result in results:
 - The input adapter uses RINEX 2 C1 or RINEX 3/4 C1C. It matches exact GPST
   epoch labels and omits unpaired epochs, without smoothing or extrapolation.
   Non-GPST data and RINEX observation scale factors are not supported.
-- For each common satellite, the GPS LNAV model uses one healthy in-fit
-  ephemeris for both stations, computes transmit-time satellite positions
-  and L1 clocks, and applies first-order Earth rotation to the range.
+- For each common satellite, select an in-fit GPS LNAV record first, then
+  omit the satellite if that record is unhealthy. Use the same record at
+  both stations for transmit-time states and L1 clocks; apply first-order
+  Earth rotation to the range.
   This is an offline replay, not a causal navigation-message scheduler.
 - Independent per-link code errors are weighted by elevation. A reference
   with minimum single-difference variance is used; off-diagonal entries of
@@ -52,6 +53,7 @@ solutions. E/N/U RMS were 0.082/0.098/0.187 m (horizontal 0.128 m, 3D
 static baseline check, not a claim for longer baselines or moving rovers.
 
 Broadcast orbit and clock reference: [IS-GPS-200N](https://archive.gps.gov/technical/icwg/IS-GPS-200N.pdf).
+
 ## GPS L1 static float
 
 Use `run_static_float(rover_obs, base_obs, nav, base_ecef=...)` for
@@ -67,6 +69,8 @@ valid. The first code WLS solution initializes XYZ and covariance.
   lock, epoch reset, GPST gaps above 45 s or a median-centered SD phase jump
   above 0.12 m start a new arc. The jump test needs four continuously tracked
   links and assumes a majority are clean; it is not an integrity guarantee.
+  A receiver power failure or L1C loss of lock carried by an unmatched
+  observation epoch is honored at the next matched epoch.
 - When the reference changes, the retained ambiguity differences and their
   covariance (including cross terms with XYZ) move to the new basis. A new
   real-valued bias has a diffuse prior; no integer value is imposed.
@@ -83,3 +87,6 @@ RMS and 47.45 mm 3D RMS over the full day. These are repeat estimates of a
 single static point on an 18.771 m baseline; they do not demonstrate the
 same precision in kinematic operation. The surveyed rover coordinates are
 used only for evaluation.
+
+See the [Zimmerwald experiment record](zimmerwald-2025-001.md) for the
+reproduction commands and results.

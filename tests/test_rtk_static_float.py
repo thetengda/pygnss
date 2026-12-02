@@ -79,3 +79,27 @@ def test_missing_phase_not_labeled_as_float_and_requires_new_arc():
     assert mid.phase_residuals == ()
     after = solver.step(_time(60), _links(60))
     assert dict(after.new_arcs) == {f"G{i:02}": "acquisition" for i in range(1, 7)}
+
+
+def test_reference_basis_transform_keeps_position_ambiguity_cross_covariance():
+    solver = StaticFloat(BASE)
+    links = _links(0)[:3]
+    usable = {link.code.satellite: link for link in links[1:]}
+    solver.arc = {"G02": (2, None, None), "G03": (3, None, None)}
+    solver.ref, solver.ids = 1, (2, 3)
+    solver.x = [1.0, 2.0, 3.0, 7.0, 11.0]
+    solver.p = [
+        [10.0, 0.0, 0.0, 1.0, 4.0],
+        [0.0, 10.0, 0.0, 2.0, 6.0],
+        [0.0, 0.0, 10.0, 3.0, 8.0],
+        [1.0, 2.0, 3.0, 20.0, 2.0],
+        [4.0, 6.0, 8.0, 2.0, 30.0],
+    ]
+    assert solver._rebase(usable) == "G02"
+    assert solver.x == [1.0, 2.0, 3.0, 4.0]
+    assert solver.p == [
+        [10.0, 0.0, 0.0, 3.0],
+        [0.0, 10.0, 0.0, 4.0],
+        [0.0, 0.0, 10.0, 5.0],
+        [3.0, 4.0, 5.0, 46.0],
+    ]
