@@ -1,7 +1,7 @@
 # Testing and provenance
 
 ```powershell
-uv sync --all-extras
+uv sync --all-extras --no-extra backend
 uv run ruff check pygnss
 uv run pytest -q -rs
 uv build

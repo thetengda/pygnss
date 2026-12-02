@@ -3,7 +3,7 @@
 Run from the project root:
 
 ```powershell
-uv sync --all-extras
+uv sync --all-extras --no-extra backend
 uv run python tests/data/fetch.py
 uv run pytest --real-data -q -rs
 ```

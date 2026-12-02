@@ -1,7 +1,7 @@
 # gnssio
 
 A native Python I/O layer for GNSS scientific products. Install with `uv sync`;
-for the optional codecs and metadata engines, use `uv sync --all-extras`.
+for the optional codecs and metadata engines, use `uv sync --all-extras --no-extra backend`.
 
 ```python
 from pygnss import gnssio

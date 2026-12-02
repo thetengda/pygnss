@@ -1,0 +1,9 @@
+[workspace]
+name = "pygnss-backend-win"
+channels = ["conda-forge"]
+platforms = ["win-64"]
+
+[dependencies]
+python = "3.13.*"
+gtsam = ">=4.3"
+filterpy = "*"
