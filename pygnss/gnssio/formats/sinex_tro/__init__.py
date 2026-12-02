@@ -9,8 +9,8 @@ from typing import TextIO
 from ...core.base import TextReader
 from ...core.exceptions import ParseError
 from ...models.time import Epoch
-from ..preserved import write_preserved
 from ..sinex.base import Block, Header, epoch, frame, header, number, system_of
+from ..sinex.write_blocks import decimal_field, epoch_text, token, write_blocks
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,7 +36,7 @@ class TropRecord:
     station: str
     epoch: Epoch
     fields: tuple[TropField, ...]
-    raw: str
+    raw: str = field(default="", compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,10 +159,60 @@ class SinexTroReader(TextReader):
         )
 
 
+def _tro_row(row: TropRecord, widths: tuple[int, ...], *, long_year: bool) -> str:
+    if not row.station or any(c.isspace() for c in row.station) or not row.station.isascii():
+        raise ParseError("SINEX_TRO invalid station")
+    start = f" {row.station} {epoch_text(row.epoch, long_year=long_year)}"
+    if widths and len(row.fields) != len(widths):
+        raise ParseError("SINEX_TRO field count differs from declared widths")
+    values = []
+    for i, field_ in enumerate(row.fields):
+        width = widths[i] if widths else 24
+        value = field_.raw_value
+        if isinstance(value, str):
+            encoded = token(value, width, right=True)
+        else:
+            encoded = decimal_field(value, width)
+        if not widths and not encoded.strip():
+            raise ParseError("SINEX_TRO cannot represent a missing value without declared widths")
+        values.append(encoded if widths else encoded.strip())
+    return start + "".join(" " + value for value in values)
+
+
 class SinexTroWriter:
-    """Export an unmodified legacy or 2.00 SINEX_TRO product."""
+    """Serialize zenith and slant solution records in their declared units."""
 
     @staticmethod
     def write(data: SinexTro, destination: str | Path | TextIO) -> None:
-        """Preserve original solution rows, declared native scales, and unknown blocks."""
-        write_preserved(data, destination, SinexTro, SinexTroReader, comment="* {stamp}", index=1)
+        """Generate known solution rows and keep opaque ancillary blocks."""
+        if not isinstance(data, SinexTro):
+            raise ParseError("SINEX_TRO writer requires a SinexTro product")
+        meta = dict(data.description)
+        replacements = {}
+        for name, prefix, records in (
+            ("TROP/SOLUTION", "TROPO", data.records),
+            ("SLANT/SOLUTION", "SLANT", data.slant_records),
+        ):
+            indexes = [i for i, block in enumerate(data.blocks) if block.name == name]
+            if (records and not indexes) or len(indexes) > 1:
+                raise ParseError(f"SINEX_TRO requires a single {name} block for its records")
+            if indexes:
+                try:
+                    widths = tuple(int(x) for x in meta.get(f"{prefix} PARAMETER WIDTH", "").split())
+                except ValueError as exc:
+                    raise ParseError("SINEX_TRO invalid parameter widths") from exc
+                if any(not 1 <= width <= 1000 for width in widths):
+                    raise ParseError("SINEX_TRO invalid parameter widths")
+                replacements[indexes[0]] = [
+                    _tro_row(row, widths, long_year=data.version == "2.00") for row in records
+                ]
+
+        def verify(restored):
+            if (
+                restored.version != data.version or restored.header != data.header
+                or restored.description != data.description or restored.records != data.records
+                or restored.slant_records != data.slant_records
+            ):
+                raise ParseError("SINEX_TRO serialization disagrees with typed records or metadata")
+
+        write_blocks(data, destination, "TRO", SinexTroReader, replacements, verify)

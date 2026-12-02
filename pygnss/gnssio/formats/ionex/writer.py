@@ -1,5 +1,6 @@
 """Serialize native IONEX maps without interpolation or numeric rounding."""
 
+from dataclasses import replace
 from decimal import Decimal
 from itertools import product
 from pathlib import Path
@@ -9,7 +10,7 @@ from ...core.exceptions import ParseError
 from ...core.provenance import writer_software
 from ...core.text_output import check_lines, write_text
 from ...models.time import Epoch, TimeSystem
-from .reader import _MAP_KINDS, IonexData, read_header
+from .reader import _BIAS_LABELS, _MAP_KINDS, IonexBias, IonexData, read_header
 
 
 def _record(label: str, value: str = "") -> str:
@@ -98,6 +99,38 @@ def _body(data: IonexData):
     yield _record("END OF FILE")
 
 
+def _bias_record(label: str, bias: IonexBias) -> str:
+    if not bias.identifier.isascii() or (bias.identifier and not bias.identifier.isalnum()):
+        raise ParseError("invalid IONEX bias identifier")
+    if label == "PRN / BIAS / RMS":
+        if bias.station is not None or bias.domes is not None or len(bias.identifier) not in (2, 3):
+            raise ParseError("IONEX satellite bias disagrees with header layout")
+        prefix = f"   {bias.identifier:>3}"
+    else:
+        station, domes = bias.station or "", bias.domes or ""
+        if (
+            len(bias.identifier) > 1 or not 1 <= len(station) <= 4 or len(domes) > 9
+            or not station.isascii() or not station.isalnum()
+            or (domes and (not domes.isascii() or not domes.isalnum()))
+        ):
+            raise ParseError("IONEX station bias disagrees with header layout")
+        prefix = f"   {bias.identifier:1}  {station:4} {domes:9}      "
+    return prefix + _fixed(bias.bias_ns, 10, 3) + _fixed(bias.rms_ns, 10, 3)
+
+
+def _header_records(header):
+    biases = iter(header.biases)
+    for label, value in header.records:
+        if label in _BIAS_LABELS:
+            bias = next(biases, None)
+            if bias is None:
+                raise ParseError("IONEX structured bias count disagrees with header")
+            value = _bias_record(label, bias)
+        yield label, value
+    if next(biases, None) is not None:
+        raise ParseError("IONEX structured bias count disagrees with header")
+
+
 class IonexWriter:
     """Write an IONEX 1.0 product using its existing native grid and metadata."""
 
@@ -107,14 +140,15 @@ class IonexWriter:
         if not isinstance(data, IonexData):
             raise ParseError("IONEX writer requires parsed IonexData")
         header = data.header
+        records = tuple(_header_records(header))
         head = (
             header.version_record,
-            *(_record(label, val) for label, val in header.records),
+            *(_record(label, val) for label, val in records),
             _record("END OF HEADER"),
         )
         check_lines(head)
         rows = iter(head)
-        if read_header(rows) != header or next(rows, None) is not None or data.version != header.version:
+        if read_header(rows) != replace(header, records=records) or next(rows, None) is not None or data.version != header.version:
             raise ParseError("IONEX writer requires an unchanged source header")
         comment = f"Written by {writer_software()}"
         if ("COMMENT", comment) not in header.records:

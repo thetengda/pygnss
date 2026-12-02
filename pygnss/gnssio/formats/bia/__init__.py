@@ -30,7 +30,8 @@ class Bias:
     standard_deviation: Decimal | None
     slope: Decimal | None
     slope_standard_deviation: Decimal | None
-    raw: str
+    raw: str = field(default="", compare=False, repr=False)
+    extension: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,6 +105,7 @@ class BiasSinexReader(TextReader):
                             number(line[104:125]),
                             number(line[126:137]),
                             line,
+                            line[137:].rstrip(),
                         )
                     )
                 except ParseError as exc:

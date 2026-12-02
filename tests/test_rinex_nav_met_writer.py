@@ -88,13 +88,14 @@ def test_nav_writer_rejects_unrepresentable_edits_atomically(tmp_path, value):
     assert dest.read_bytes() == b"keep"
 
 
-def test_nav_writer_rejects_identity_change():
+def test_nav_writer_regenerates_identity_and_fields_without_raw():
     product = gnssio.read(StringIO(_nav_source()))
     (record,) = product.navigation
-    with pytest.raises(ParseError, match="source rows"):
-        gnssio.write(
-            replace(product, records=(replace(record, source="R02"),)), StringIO(), format="rinex"
-        )
+    edited = replace(record, source="R02", clock_fields=(1.25e-4, *record.clock_fields[1:]),
+                     raw_lines=())
+    out = StringIO()
+    gnssio.write(replace(product, records=(edited,)), out, format="rinex")
+    assert gnssio.read(StringIO(out.getvalue())).navigation == (edited,)
 
 
 @pytest.mark.parametrize(
@@ -195,3 +196,14 @@ def test_nav_met_archive_writes(src, target, expected, archived, tmp_path):
     assert tuple(h for h in reread.header.records if not h.raw.startswith("Written by pygnss")) == (
         data.header.records
     )
+
+
+@pytest.mark.parametrize("kind", ["STO", "EOP", "ION"])
+def test_nav_writer_generates_corrections_from_typed_records(kind, archived):
+    data = gnssio.read(archived("rinex/brd400_full.rnx.gz"), format="rinex")
+    record = next(r for r in data.navigation if r.record_type == kind)
+    updated = (1.25, *record.orbit_lines[0][1:])
+    edited = replace(record, raw_lines=(), orbit_lines=(updated, *record.orbit_lines[1:]))
+    output = StringIO()
+    gnssio.write(replace(data, records=(edited,)), output, format="rinex")
+    assert gnssio.read(StringIO(output.getvalue())).navigation == (edited,)

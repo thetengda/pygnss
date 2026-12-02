@@ -25,8 +25,10 @@ class NavigationRecord:
     epoch: Epoch | None
     clock_fields: tuple[float | None, ...]
     orbit_lines: tuple[tuple[float | None, ...], ...]
-    raw_lines: tuple[str, ...]
+    raw_lines: tuple[str, ...] = field(default=(), compare=False)
     rinex_version: str | None = field(default=None, kw_only=True, compare=False)
+
+    sto_labels: tuple[str, ...] = ()
 
     @property
     def named_fields(self) -> tuple[NavigationField, ...]:
@@ -159,6 +161,8 @@ def _iter_modern(lines: Lines, version: str):
                 yield NavigationRecord(
                     kind, src, message, subtype, epoch, values0, other, (marker, *rows),
                     rinex_version=version,
+                    sto_labels=tuple(rows[0][i:i + 19].strip() for i in (23, 42, 61))
+                    if kind == "STO" else (),
                 )
             else:
                 yield NavigationRecord(

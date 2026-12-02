@@ -46,12 +46,45 @@ class GridAxis:
 
 
 @dataclass(frozen=True, slots=True)
+class IonexBias:
+    """A satellite or station differential code bias and RMS in nanoseconds."""
+
+    identifier: str
+    bias_ns: Decimal
+    rms_ns: Decimal
+    station: str | None = None
+    domes: str | None = None
+
+
+_BIAS_LABELS = {"PRN / BIAS / RMS", "STATION / BIAS / RMS"}
+
+
+def _bias(label: str, value: str) -> IonexBias:
+    if label == "PRN / BIAS / RMS":
+        ident, bias, rms = value[3:6].strip(), value[6:16], value[16:26]
+        station = domes = None
+        valid = len(ident) in (2, 3) and ident[-2:].isdigit()
+    else:
+        ident = value[3:4].strip()
+        station, domes = value[6:10].strip(), value[11:20].strip() or None
+        bias, rms = value[26:36], value[36:46]
+        valid = bool(station)
+    try:
+        b, r = Decimal(bias.strip()), Decimal(rms.strip())
+        if valid and b.is_finite() and r.is_finite() and r >= 0:
+            return IonexBias(ident, b, r, station, domes)
+    except ArithmeticError:
+        pass
+    raise ParseError(f"invalid IONEX {label} record")
+
+
+@dataclass(frozen=True, slots=True)
 class IonexHeader:
     """Product metadata and native grid geometry for an IONEX file.
 
     The interval is in seconds, heights and base radius in km, and latitude and
     longitude in degrees. IONEX labels the epoch time scale UT, represented here
-    as UTC; unprovided optional metadata is None. Auxiliary records remain raw.
+    as UTC; unprovided optional metadata is None. Standard DCBs use native nanoseconds.
     """
 
     version: str
@@ -69,6 +102,7 @@ class IonexHeader:
     exponent: int
     records: tuple[tuple[str, str], ...]
     version_record: str = ""
+    biases: tuple[IonexBias, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,6 +194,7 @@ def read_header(lines: Iterator[str]) -> IonexHeader:
             raise UnsupportedFormatError(f"unsupported IONEX version: {version}")
         system = value[40:60].strip()
         records = []
+        biases = []
         aux = False
         fields = {}
         for line in lines:
@@ -169,6 +204,8 @@ def read_header(lines: Iterator[str]) -> IonexHeader:
                     raise ParseError("unterminated IONEX auxiliary data")
                 break
             records.append((label, value))
+            if label in _BIAS_LABELS:
+                biases.append(_bias(label, value))
             if label == "START OF AUX DATA":
                 if aux:
                     raise ParseError("nested IONEX auxiliary data")
@@ -216,6 +253,7 @@ def read_header(lines: Iterator[str]) -> IonexHeader:
             exp,
             tuple(records),
             version_record,
+            tuple(biases),
         )
     except ParseError:
         raise

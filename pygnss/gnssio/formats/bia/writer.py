@@ -2,6 +2,7 @@
 
 import gzip
 from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 from io import StringIO, TextIOWrapper
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING, TextIO
 
 from ...core.exceptions import ParseError, UnsupportedFormatError
 from ...core.provenance import writer_software
+from ..sinex.base import system_of
 
 if TYPE_CHECKING:
     from . import Bias, BiasSinex
@@ -41,33 +43,88 @@ def _encoded(value: Decimal, digits: int, width: int, label: str) -> str:
     return result.rjust(width)
 
 
-def _row(original: "Bias", edited: "Bias") -> str:
-    old = {attr: getattr(original, attr) for attr, *_ in _COLUMNS}
-    if replace(edited, **old) != original:
-        raise ParseError("Bias-SINEX row identifiers, validity, unit and source text are immutable")
-    row = original.raw
-    for attr, start, end, digits in _COLUMNS:
-        new = getattr(edited, attr)
-        if new is not None and (not isinstance(new, Decimal) or not new.is_finite()):
-            raise ParseError(f"Bias-SINEX {attr} must be a finite Decimal")
-        if new == old[attr] and (
-            new is None or not new.is_zero() or new.is_signed() == old[attr].is_signed()
-        ):
+def _label(value, width):
+    value = value or ""
+    if len(value) > width or not value.isascii() or any(ord(c) < 32 for c in value):
+        raise ParseError("Bias-SINEX invalid text field")
+    return value.ljust(width)
+
+
+def _timestamp(value, system):
+    if value is None:
+        return "0000:000:00000"
+    if value.system != system or int(value.second) != value.second:
+        raise ParseError("Bias-SINEX epoch must use declared scale and whole seconds")
+    day = date(value.year, value.month, value.day).timetuple().tm_yday
+    seconds = 3600 * value.hour + 60 * value.minute + int(value.second)
+    return f"{value.year:04d}:{day:03d}:{seconds:05d}"
+
+
+def _row(edited: "Bias", original: "Bias | None", system) -> str:
+    fields = {attr: getattr(edited, attr) for attr, *_ in _COLUMNS}
+    if original is not None and replace(
+        edited, **{attr: getattr(original, attr) for attr in fields}
+    ) != original:
+        raise ParseError("Bias-SINEX source row identifiers, validity and unit are immutable")
+    changed = original is not None and edited != original
+    if not edited.kind or not edited.unit or edited.value is None:
+        raise ParseError("Bias-SINEX bias label, unit and value are required")
+    if changed and edited.standard_deviation is None:
+        raise ParseError("Bias-SINEX standard_deviation is required for an edited row")
+    if edited.slope is None and edited.slope_standard_deviation is not None and changed:
+        raise ParseError("Bias-SINEX slope_standard_deviation requires a slope")
+    values = []
+    for attr, start, stop, digits in _COLUMNS:
+        value = fields[attr]
+        width = stop - start
+        if value is None:
+            values.append(" " * width)
             continue
-        if new is None and attr == "value":
-            raise ParseError("Bias-SINEX value is required")
-        if new is not None and "deviation" in attr and new < 0:
+        if not isinstance(value, Decimal) or not value.is_finite():
+            raise ParseError(f"Bias-SINEX {attr} must be a finite Decimal")
+        if "deviation" in attr and value < 0 and changed:
             raise ParseError(f"Bias-SINEX {attr} must not be negative")
-        field = " " * (end - start) if new is None else _encoded(new, digits, end - start, attr)
-        row = row.ljust(end)
-        row = row[:start] + field + row[end:]
-    if row != original.raw:
-        # Preserve legacy source rows verbatim unless the caller changed them.
-        if edited.standard_deviation is None:
-            raise ParseError("Bias-SINEX standard_deviation is required for an edited row")
-        if edited.slope is None and edited.slope_standard_deviation is not None:
-            raise ParseError("Bias-SINEX slope_standard_deviation requires a slope")
-    return row
+        values.append(_encoded(value, digits, width, attr))
+    extension = edited.extension
+    if not extension.isascii() or any(ord(c) < 32 for c in extension):
+        raise ParseError("Bias-SINEX invalid extension")
+    labels = (
+        (edited.kind, 4), (edited.svn, 4), (edited.prn, 3), (edited.station, 9),
+        (edited.observable_1, 4), (edited.observable_2, 4),
+    )
+    start, end = (_timestamp(epoch, system) for epoch in (edited.start, edited.end))
+    row = (" " + " ".join(_label(v, n) for v, n in labels)
+           + f" {start} {end} {_label(edited.unit, 4)} " + " ".join(values))
+    return (row + extension).rstrip()
+
+
+def _header_and_blocks(data: "BiasSinex", source, system):
+    """Retain top-level and block comments but never emit original solution rows."""
+    if source is not None:
+        rows = list(source.source_lines)
+        indexes = [
+            n - 1 for block in source.blocks if block.name == "BIAS/SOLUTION"
+            for n, _ in block.records()
+        ]
+        for index, original, edited in zip(indexes, source.biases, data.biases, strict=True):
+            rows[index] = _row(edited, original, system)
+        return rows
+    rows = [data.header.raw]
+    solution = False
+    for block in data.blocks:
+        rows.append(" ".join((f"+{block.name}", *block.arguments)))
+        if block.name == "BIAS/SOLUTION":
+            if solution:
+                raise ParseError("source-free Bias-SINEX export requires one solution block")
+            solution = True
+            rows.extend(line for line in block.lines if line.startswith("*") or not line.strip())
+            rows.extend(_row(edited, None, system) for edited in data.biases)
+        else:
+            rows.extend(block.lines)
+        rows.append(f"-{block.name}")
+    if not solution:
+        rows.extend(("+BIAS/SOLUTION", *(_row(e, None, system) for e in data.biases), "-BIAS/SOLUTION"))
+    return [*rows, "%ENDBIA"]
 
 
 class BiasSinexWriter:
@@ -105,33 +162,27 @@ class BiasSinexWriter:
 
     @staticmethod
     def serialize(data: "BiasSinex", stream: TextIO) -> None:
-        """Write verified source lines with optional exact edits to numerical fields only."""
+        """Serialize solution rows from the model, preserving opaque metadata."""
         from . import BiasSinex, BiasSinexReader
 
-        if not isinstance(data, BiasSinex) or not data.source_lines:
-            raise ParseError("Bias-SINEX writer requires a parsed source product")
+        if not isinstance(data, BiasSinex):
+            raise ParseError("Bias-SINEX writer requires a BiasSinex product")
         if data.version != "1.00":
             raise UnsupportedFormatError("only Bias-SINEX 1.00 writing is implemented")
         if any("\n" in row or "\r" in row for row in data.source_lines):
             raise ParseError("Bias-SINEX source rows must not contain embedded newlines")
-        source = BiasSinexReader.parse(StringIO("\n".join(data.source_lines) + "\n"))
-        if (
-            data.header != source.header
-            or data.description != source.description
-            or data.blocks != source.blocks
-            or len(data.biases) != len(source.biases)
-        ):
-            raise ParseError("Bias-SINEX writer requires unchanged headers, blocks and row count")
-
-        rows = list(source.source_lines)
-        row_index = (
-            number - 1
-            for block in source.blocks
-            if block.name == "BIAS/SOLUTION"
-            for number, _ in block.records()
-        )
-        for index, original, edited in zip(row_index, source.biases, data.biases, strict=True):
-            rows[index] = _row(original, edited)
+        source = None
+        if data.source_lines:
+            source = BiasSinexReader.parse(StringIO("\n".join(data.source_lines) + "\n"))
+            if (
+                data.header != source.header or data.description != source.description
+                or data.blocks != source.blocks or len(data.biases) != len(source.biases)
+            ):
+                raise ParseError("Bias-SINEX writer requires unchanged source metadata and row count")
+        system = system_of(dict(data.description).get("TIME_SYSTEM", ""))
+        rows = _header_and_blocks(data, source, system)
+        if any("\n" in row or "\r" in row for row in rows):
+            raise ParseError("Bias-SINEX rows must not contain embedded newlines")
 
         stamp = f"* Written by {writer_software()}"
         if not stamp.isascii() or len(stamp) > 80:

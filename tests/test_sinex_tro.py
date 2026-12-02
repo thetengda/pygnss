@@ -50,6 +50,18 @@ def test_trop2_slant_with_satellite_code():
     assert elevation.base_value == Decimal("16")
 
 
+    from dataclasses import replace
+    from pygnss import gnssio
+
+    entry = result.slant_records[0]
+    edited = replace(entry, raw="", fields=(replace(distance, raw_value=Decimal("8000")), satellite, elevation))
+    blocks = tuple(replace(b, lines=()) if b.name == "SLANT/SOLUTION" else b for b in result.blocks)
+    out = StringIO()
+    gnssio.write(replace(result, blocks=blocks, source_lines=(), slant_records=(edited,)),
+                 out, format="sinex-tro")
+    assert gnssio.read(StringIO(out.getvalue())).slant_records == (edited,)
+
+
 def test_real_ngl_trop_fixture():
     if not (root := os.getenv("PYGNSS_SINEX_TEST_DATA")) or not (path := Path(root) / "WTZR.2025.001.trop.gz").is_file():
         pytest.skip("set PYGNSS_SINEX_TEST_DATA")

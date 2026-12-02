@@ -8,8 +8,8 @@ from typing import TextIO
 from ...core.base import TextReader
 from ...core.exceptions import ParseError
 from ...models.time import Epoch, TimeSystem
-from ..preserved import write_preserved
 from .base import Block, Header, epoch, frame, header, number
+from .writer import serialize_sinex
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +69,7 @@ class SiteEquipment:
     serial: str
     firmware: str
     eccentricity_m: tuple[Decimal, Decimal, Decimal] | None
+    kind: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,13 +181,14 @@ def _equipment(line: str, kind: str) -> SiteEquipment:
     )
     if kind == "SITE/ECCENTRICITY":
         names = line[42:].split()
-        return SiteEquipment(*common, names[0], "", "", tuple(_dec(v) for v in names[1:4]))
+        return SiteEquipment(*common, names[0], "", "", tuple(_dec(v) for v in names[1:4]), kind)
     return SiteEquipment(
         *common,
         line[42:62].strip(),
         line[63:68].strip(),
         line[69:].strip() if kind == "SITE/RECEIVER" else "",
         None,
+        kind,
     )
 
 
@@ -327,8 +329,10 @@ class SinexWriter:
 
     @classmethod
     def write(cls, data: Sinex, destination: str | Path | TextIO) -> None:
-        """Write the unmodified solution in its original version."""
-        write_preserved(data, destination, Sinex, cls._reader, comment="* {stamp}", index=1)
+        """Write modeled block data in its source version."""
+        if not isinstance(data, Sinex):
+            raise ParseError("SINEX writer requires a Sinex product")
+        serialize_sinex(data, destination, cls._reader)
 
     _reader = SinexReader
 

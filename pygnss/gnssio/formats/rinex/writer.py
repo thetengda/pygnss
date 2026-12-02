@@ -1,13 +1,12 @@
 """Same-version write dispatch for RINEX observations, navigation and meteorology."""
 
-from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 
 from ...core.exceptions import ParseError
 from ...models.time import Epoch, TimeSystem
-from .base import Lines
+from .base import _NAV_SYSTEMS, Lines, RinexHeader
 from .met import MeteorologicalRecord, _short_year
 from .nav import NavigationRecord, iter_navigation
 from .obs_writer import RinexObsWriter
@@ -36,60 +35,84 @@ def _nav_field(value: float | None, *, required: bool) -> str:
     raise ParseError(f"RINEX NAV value {value!r} does not fit E19.12 without rounding")
 
 
-def _edited_ephemeris(original: NavigationRecord, record: NavigationRecord) -> tuple[str, ...]:
-    """Replace numeric EPH fields only; preserve all unedited source columns."""
-    if original.record_type != "EPH" or not original.named_fields:
-        raise ParseError("RINEX NAV numeric editing requires a recognized ephemeris layout")
-    old = (original.clock_fields, *original.orbit_lines)
-    new = (record.clock_fields, *record.orbit_lines)
-    if tuple(map(len, old)) != tuple(map(len, new)):
-        raise ParseError("RINEX NAV numeric edit cannot change the grid dimensions")
-    version = record.rinex_version or ""
-    marker_count = int(version.startswith("4."))
-    rows = list(original.raw_lines)
-    numeric_prn = version.startswith("2.") and not rows[0][0].isalpha()
-    for i, (before, after) in enumerate(zip(old, new, strict=True)):
-        start = (22 if numeric_prn else 23) if i == 0 else (3 if numeric_prn else 4)
-        row_index = i + marker_count
-        row = rows[row_index]
-        for j, (prior, value) in enumerate(zip(before, after, strict=True)):
-            if value == prior:
-                continue
-            offset = start + 19 * j
-            field = _nav_field(value, required=(i == 0))
-            row = row.ljust(offset + 19)
-            row = row[:offset] + field + row[offset + 19 :]
-        rows[row_index] = row
-    return tuple(rows)
+def _navigation_lines(record: NavigationRecord, header: RinexHeader) -> tuple[str, ...]:
+    version, kind, source = header.version, record.record_type, record.source
+    if record.rinex_version != version:
+        raise ParseError("RINEX NAV record disagrees with the file revision")
+    modern = version.startswith("4.")
+    if kind not in {"EPH", "STO", "EOP", "ION"}:
+        rows = record.raw_lines
+        if (
+            not modern or not rows
+            or any(not row.isascii() or "\r" in row or "\n" in row for row in rows)
+            or tuple(iter_navigation(Lines(iter(rows)), header)) != (record,)
+        ):
+            raise ParseError("RINEX NAV opaque record disagrees with source rows")
+        return rows
+    if not source or source[0] not in _NAV_SYSTEMS or (kind != "EPH" and not modern):
+        raise ParseError("RINEX NAV record has an invalid source or type")
+    if kind == "EPH" and (len(source) != 3 or not source.isascii() or not source[1:].isdigit()):
+        raise ParseError("RINEX NAV invalid satellite identifier")
+    legacy = version.startswith("2.") and not (version == "2.12" and source[0] in "EJ")
+    short_year = legacy or (version == "2.12" and source[0] == "J")
+    epoch = record.epoch
+    if epoch is None or epoch.system != _NAV_SYSTEMS[source[0]]:
+        raise ParseError("RINEX NAV epoch is missing or has the wrong time system")
+    if short_year:
+        if not 1980 <= epoch.year <= 2079:
+            raise ParseError("RINEX NAV two-digit year is outside 1980-2079")
+        if legacy and source[0] != header.system:
+            raise ParseError("RINEX NAV satellite system conflicts with source header")
+        sat = f"{int(source[1:]):2d}" if legacy else source
+        seconds = fixed(epoch.second, 5, 1, "NAV seconds")
+        prefix = (f"{sat} {epoch.year % 100:02d}"
+                  f"{epoch.month:3d}{epoch.day:3d}{epoch.hour:3d}{epoch.minute:3d}{seconds}")
+    else:
+        if int(epoch.second) != epoch.second:
+            raise ParseError("RINEX NAV epoch requires whole seconds")
+        prefix = (f"{source if kind == 'EPH' else '   '} {epoch.year:04d} "
+                  f"{epoch.month:02d} {epoch.day:02d} {epoch.hour:02d} {epoch.minute:02d} "
+                  f"{int(epoch.second):02d}")
+    if kind == "STO":
+        if len(record.sto_labels) != 3 or record.clock_fields or any(
+            len(value) > 19 or not value.isascii() or any(ord(c) < 32 for c in value)
+            for value in record.sto_labels
+        ):
+            raise ParseError("RINEX NAV STO requires three structured text fields")
+        first = prefix + "".join(f"{value:<19}" for value in record.sto_labels)
+    else:
+        if len(record.clock_fields) != 3 or record.sto_labels:
+            raise ParseError("RINEX NAV first row requires a fixed grid of three fields")
+        first = prefix + "".join(
+            _nav_field(value, required=kind == "EPH") for value in record.clock_fields
+        )
+    if any(len(row) != 4 for row in record.orbit_lines):
+        raise ParseError("RINEX NAV continuation grid requires four cells per row")
+    indent = " " * (3 if legacy else 4)
+    rows = (first, *(indent + "".join(_nav_field(v, required=False) for v in row)
+                     for row in record.orbit_lines))
+    if modern:
+        marker = (">", kind, source, record.message_type, record.subtype)
+        if record.message_type is None or any(
+            not token.isascii() or not token or any(c.isspace() for c in token)
+            for token in marker if token is not None
+        ):
+            raise ParseError("RINEX NAV invalid message identifier")
+        rows = (" ".join(token for token in marker if token is not None), *rows)
+    if tuple(iter_navigation(Lines(iter(rows)), header)) != (record,):
+        raise ParseError("RINEX NAV serialized record disagrees with its structured fields")
+    return rows
 
 
 def _write_navigation(data: "RinexData", stream: TextIO) -> None:
-    """Emit source messages checked against their typed representation."""
+    """Generate known messages from structured fields; preserve only opaque extensions."""
     for index, record in enumerate(data.records, 1):
         if not isinstance(record, NavigationRecord):
             raise ParseError(f"RINEX NAV record {index} must be a navigation record")
-        rows = record.raw_lines
-        if not rows or any(
-            not row.isascii() or not row.strip() or "\r" in row or "\n" in row for row in rows
-        ):
-            raise ParseError(f"RINEX NAV record {index} requires single-line ASCII source rows")
         try:
-            original = tuple(iter_navigation(Lines(iter(rows)), data.header))
+            stream.writelines(row + "\n" for row in _navigation_lines(record, data.header))
         except ParseError as exc:
             raise ParseError(f"RINEX NAV record {index}: {exc}") from exc
-        if len(original) != 1 or record.rinex_version != data.version:
-            raise ParseError(f"RINEX NAV record {index} disagrees with its source rows or version")
-        (parsed,) = original
-        if parsed != record:
-            if (
-                replace(record, clock_fields=parsed.clock_fields, orbit_lines=parsed.orbit_lines)
-                != parsed
-            ):
-                raise ParseError(
-                    f"RINEX NAV record {index} identity disagrees with its source rows"
-                )
-            rows = _edited_ephemeris(parsed, record)
-        stream.writelines(row + "\n" for row in rows)
 
 
 def _write_meteorology(data: "RinexData", stream: TextIO) -> None:

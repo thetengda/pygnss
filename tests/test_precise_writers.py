@@ -37,6 +37,7 @@ def test_erp_atomic_failure(tmp_path):
         gnssio.write(replace(data, records=(replace(record, values=values),)), path)
     assert path.read_bytes() == b"previous product"
 
+
 def test_ionex_native_map_edit():
     """Retain auxiliary metadata, native grids and missing codes after editing TEC."""
     from test_ionex import ionex
@@ -50,59 +51,36 @@ def test_ionex_native_map_edit():
     result = gnssio.read(StringIO(out.getvalue()), format="ionex")
     assert result.maps == (edited, *original.maps[1:])
     assert result.maps[0].scaled_values(result.maps[0].rows[0]) == (
-        Decimal("19.9"), None, Decimal("-2.5")
+        Decimal("19.9"),
+        None,
+        Decimal("-2.5"),
     )
     assert ("PRN / BIAS / RMS", "   G01    -0.404     0.031") in result.header.records
 
-# The source-preserving formats retain unmodeled blocks and spacing, not just parsed values.
-@pytest.mark.parametrize(("fmt", "relative", "ext"), [
-    ("antex", "antenna/igs20.atx", "atx"),
-    ("antex", "antenna/igs20_2447_rcv.atx2.gz", "atx2"),
-    ("antex", "antenna/igs20_2447_sat.atx2.gz", "atx2"),
-    ("sinex", "igs/soln_IGS20.snx", "snx"),
-    ("sinex", "igs/psd_IGS20.snx", "snx"),
-    ("satellite-sinex", "igs/igs_satellite_metadata.snx", "snx"),
-    ("sinex-tro", "igs/WTZR.2025.001.trop.gz", "tro"),
-    ("sinex-tro", "code-tro/COD0OPSFIN_20250420000_01D_01H_TRO.TRO.gz", "tro"),
-    ("orbex", "wum/WUM0MGXRAP_20261230000_01D_30S_ATT.OBX.gz", "obx"),
-])
-def test_preserved_archive_writer(fmt, relative, ext, archived, tmp_path):
-    """Verify every source line survives, except the added provenance and newline normalization."""
-    import gzip
 
-    from pygnss.gnssio.core.compression import open_binary
-
-    source = archived(relative)
-    data = gnssio.read(source, format=fmt)
-    output = tmp_path / f"product.{ext}.gz"
-    gnssio.write(data, output, format=fmt)
-    with open_binary(source) as stream:
-        original = stream.read().decode("utf-8-sig").splitlines()
-    with gzip.open(output, "rt", encoding="utf-8") as stream:
-        written = stream.read().splitlines()
-    stamps = [line for line in written if "Written by pygnss" in line]
-    assert len(stamps) == 1
-    written.remove(stamps[0])
-    assert written == original
-    assert gnssio.validate(output, format=fmt).is_valid
-
-
-def test_orbex_rejects_unimplemented_edit(archived):
-    """Never silently emit source that disagrees with the caller's typed model."""
+def test_orbex_regenerates_wum_attitudes_without_source(archived, tmp_path):
+    """A complete WUM day can be written from the model, including a field edit."""
     source = archived("wum/WUM0MGXRAP_20261230000_01D_30S_ATT.OBX.gz")
     data = gnssio.read(source)
-    edited = replace(data, epochs=data.epochs[:1])
-    output = StringIO()
-    with pytest.raises(ParseError, match="unmodified"):
-        gnssio.write(edited, output, format="orbex")
-    assert output.getvalue() == ""
+    first, *rest = data.epochs
+    initial, *other = first.records
+    changed = replace(initial, values=(-initial.values[0], *initial.values[1:]))
+    epochs = (replace(first, records=(changed, *other)), *rest)
+    output = tmp_path / "attitude.obx.gz"
+    gnssio.write(replace(data, epochs=epochs, source_lines=()), output)
+    decoded = gnssio.read(output)
+    assert decoded.header == data.header
+    assert decoded.epochs == epochs
 
 
-@pytest.mark.parametrize(("fmt", "relative", "suffix"), [
-    ("erp", "igs/IGS0OPSFIN_20243640000_07D_01D_ERP.ERP.gz", ".erp"),
-    ("erp", "wum/WUM0MGXRAP_20261230000_01D_01D_ERP.ERP.gz", ".erp.gz"),
-    ("ionex", "igs/COD0OPSFIN_20250010000_01D_01H_GIM.INX.gz", ".inx.gz"),
-])
+@pytest.mark.parametrize(
+    ("fmt", "relative", "suffix"),
+    [
+        ("erp", "igs/IGS0OPSFIN_20243640000_07D_01D_ERP.ERP.gz", ".erp"),
+        ("erp", "wum/WUM0MGXRAP_20261230000_01D_01D_ERP.ERP.gz", ".erp.gz"),
+        ("ionex", "igs/COD0OPSFIN_20250010000_01D_01H_GIM.INX.gz", ".inx.gz"),
+    ],
+)
 def test_editable_archive_writer(fmt, relative, suffix, archived, tmp_path):
     """Verify every actual grid cell or numeric ERP field across read/write/read."""
     source = archived(relative)
@@ -119,6 +97,7 @@ def test_editable_archive_writer(fmt, relative, suffix, archived, tmp_path):
     else:
         assert written.maps == original.maps
         assert written.extra_records == original.extra_records
+        assert written.header.biases == original.header.biases
         assert written.header.records[:-1] == original.header.records
     gnssio.write(written, second)
     assert dest.read_bytes() == second.read_bytes()
@@ -136,3 +115,135 @@ def test_ionex_rejects_cell_overflow_atomically(tmp_path):
     with pytest.raises(ParseError, match="I5"):
         gnssio.write(changed, dest)
     assert not dest.exists()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "igs/WTZR.2025.001.trop.gz",
+        "code-tro/COD0OPSFIN_20250420000_01D_01H_TRO.TRO.gz",
+    ],
+)
+def test_tro_serializes_edited_zenith_without_raw(source, archived, tmp_path):
+    data = gnssio.read(archived(source), format="sinex-tro")
+    first, *rest = data.records
+    term, *other = first.fields
+    edited = replace(first, fields=(replace(term, raw_value=Decimal("123")), *other), raw="")
+    blocks = tuple(
+        replace(b, lines=tuple(line for line in b.lines if line.startswith("*")))
+        if b.name == "TROP/SOLUTION"
+        else b
+        for b in data.blocks
+    )
+    dest = tmp_path / "edited.tro.gz"
+    gnssio.write(replace(data, records=(edited, *rest), blocks=blocks, source_lines=()), dest)
+    restored = gnssio.read(dest)
+    assert restored.records == (edited, *rest)
+    assert restored.description == data.description
+
+
+@pytest.mark.parametrize(
+    ("fmt", "source"),
+    [
+        ("sinex", "igs/soln_IGS20.snx"),
+        ("sinex", "igs/psd_IGS20.snx"),
+        ("satellite-sinex", "igs/igs_satellite_metadata.snx"),
+    ],
+)
+def test_sinex_rebuilds_modeled_blocks(fmt, source, archived, tmp_path):
+    data = gnssio.read(archived(source), format=fmt)
+    if data.estimates:
+        estimates = (replace(data.estimates[0], value=Decimal("1.25")), *data.estimates[1:])
+        data = replace(data, estimates=estimates)
+    if data.satellites:
+        from pygnss.gnssio.formats.sinex import SatelliteMetadata
+
+        idx = next(i for i, row in enumerate(data.satellites) if row.kind == "MASS")
+        rows = list(data.satellites)
+        rows[idx] = replace(rows[idx], values=(Decimal("123.5"),))
+        assert isinstance(rows[idx], SatelliteMetadata)
+        data = replace(data, satellites=tuple(rows))
+    typed = {
+        "SITE/ID",
+        "SOLUTION/ESTIMATE",
+        "SOLUTION/APRIORI",
+        "SOLUTION/EPOCHS",
+        "SOLUTION/MATRIX_ESTIMATE",
+        "SOLUTION/MATRIX_APRIORI",
+        "SOLUTION/STATISTICS",
+    }
+    blocks = tuple(replace(b, lines=()) if b.name in typed else b for b in data.blocks)
+    dest = tmp_path / "structured.snx"
+    gnssio.write(replace(data, blocks=blocks, source_lines=()), dest, format=fmt)
+    decoded = gnssio.read(dest, format=fmt)
+    assert decoded.estimates == data.estimates
+    assert decoded.matrices == data.matrices
+    assert decoded.satellites == data.satellites
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["antenna/igs20.atx", "antenna/igs20_2447_rcv.atx2.gz", "antenna/igs20_2447_sat.atx2.gz"],
+)
+def test_antex_regenerates_real_calibration(source, archived, tmp_path):
+    data = gnssio.read(archived(source), format="antex")
+    first, *others = data.antennas
+    cal, *calibrations = first.calibrations
+    pattern, *patterns = cal.patterns
+    original_row, *other_rows = pattern.rows
+    changed = replace(original_row, values=(12.25, *original_row.values[1:]))
+    pattern = replace(pattern, rows=(changed, *other_rows))
+    cal = replace(cal, patterns=(pattern, *patterns))
+    edited = replace(first, calibrations=(cal, *calibrations))
+    dest = tmp_path / "calibration.atx.gz"
+    gnssio.write(replace(data, antennas=(edited, *others), source_lines=()), dest)
+    decoded = gnssio.read(dest, format="antex")
+
+    def science(a):
+        return (
+            a.name,
+            a.serial,
+            a.prn,
+            a.svn,
+            a.cospar,
+            a.origin,
+            tuple(
+                (
+                    c.kind,
+                    c.method,
+                    c.agency,
+                    c.sample_count,
+                    c.date,
+                    c.valid_from,
+                    c.valid_until,
+                    c.azimuth_step_deg,
+                    c.zenith_grid_deg,
+                    tuple((p.kind, p.bands, p.offset, p.rows) for p in c.patterns),
+                )
+                for c in a.calibrations
+            ),
+        )
+
+    for expected, actual in zip((edited, *others), decoded.antennas, strict=True):
+        assert science(actual) == science(expected)
+
+
+def test_ionex_bias_cells_are_generated_from_model():
+    from test_ionex import ionex
+
+    data = gnssio.read(StringIO(ionex()), format="ionex")
+    (bias,) = data.header.biases
+    assert (bias.identifier, bias.bias_ns, bias.rms_ns) == (
+        "G01",
+        Decimal("-0.404"),
+        Decimal("0.031"),
+    )
+    records = tuple(
+        (label, "" if label == "PRN / BIAS / RMS" else value)
+        for label, value in data.header.records
+    )
+    changed = replace(bias, bias_ns=Decimal("1.125"))
+    header = replace(data.header, records=records, biases=(changed,))
+    out = StringIO()
+    gnssio.write(replace(data, header=header), out, format="ionex")
+    assert gnssio.read(StringIO(out.getvalue()), format="ionex").header.biases == (changed,)

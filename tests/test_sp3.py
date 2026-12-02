@@ -159,3 +159,41 @@ def test_sp3_rejects_unsupported_output_compression(tmp_path, compression):
     with pytest.raises(UnsupportedFormatError, match="only plain text or gzip"):
         gnssio.write(data, path, format="sp3")
     assert not path.exists()
+
+
+def test_sp3_correlation_serializes_structured_edits_without_raw():
+    data = Sp3Reader.parse(StringIO(sp3_fixture("d", velocity=True)))
+    block = data.epochs[0]
+    p, v = block.records
+    p = replace(p, correlation_stddev=(777, 55, 55, 222),
+                correlation_scaled=(7654321, None, None, None, None, None),
+                raw_correlation=None)
+    v = replace(v, correlation_stddev=(3, 4, 5, 6),
+                correlation_scaled=(None, -1234567, None, None, None, None))
+    out = StringIO()
+    Sp3Writer.write(replace(data, epochs=(replace(block, records=(p, v)),)), out)
+    restored = tuple(Sp3Reader.parse(StringIO(out.getvalue())).records)
+    for actual, edited in zip(restored, (p, v), strict=True):
+        assert actual.correlation_stddev == edited.correlation_stddev
+        assert actual.correlation_scaled == edited.correlation_scaled
+
+
+def test_sp3_rejects_value_that_would_round():
+    data = Sp3Reader.parse(StringIO(sp3_fixture("d")))
+    block = data.epochs[0]
+    p = block.records[0]
+    p = replace(p, xyz=(Decimal("12345.1234567"), *p.xyz[1:]))
+    with pytest.raises(ParseError, match="exact"):
+        Sp3Writer.write(replace(data, epochs=(replace(block, records=(p,)),)), StringIO())
+
+
+@pytest.mark.parametrize("change", [
+    {"xyz": (Decimal(0), Decimal(1), Decimal(2))},
+    {"clock": Decimal("999999.999999")},
+])
+def test_sp3_rejects_explicit_values_that_collide_with_missing(change):
+    data = Sp3Reader.parse(StringIO(sp3_fixture("d")))
+    block = data.epochs[0]
+    changed = replace(block.records[0], **change)
+    with pytest.raises(ParseError, match="sentinel"):
+        Sp3Writer.write(replace(data, epochs=(replace(block, records=(changed,)),)), StringIO())

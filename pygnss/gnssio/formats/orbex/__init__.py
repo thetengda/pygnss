@@ -7,8 +7,10 @@ from typing import TextIO
 
 from ...core.base import TextReader
 from ...core.exceptions import ParseError, UnsupportedFormatError
+from ...core.provenance import writer_software
+from ...core.text_output import check_lines, write_text
 from ...models.time import Epoch, TimeSystem
-from ..preserved import capture_lines, write_preserved
+from ..preserved import capture_lines
 
 _RECORD_COUNTS = {
     "ATT": {4},
@@ -221,10 +223,104 @@ class OrbexReader(TextReader):
 __all__ = ["OrbexEpoch", "OrbexFile", "OrbexHeader", "OrbexReader", "OrbexRecord", "OrbexWriter"]
 
 
+def _orbex_header(data):
+    header = data.header
+    marker = "+EPHEMERIS/DATA"
+    source = data.source_lines
+    # Preserve only the header framing and comments, never source ephemerides.
+    if marker in source:
+        lines = source[:source.index(marker) + 1]
+    else:
+        def block(name, values):
+            return (f"+{name}", *values, f"-{name}")
+
+        lines = (
+            "%=ORBEX  0.09", "%%",
+            *block("FILE/DESCRIPTION", (f" {k:<19} {v}" for k, v in header.description.items())),
+            *block("SATELLITE/ID_AND_DESCRIPTION", (f" {k:3}    {v}" for k, v in header.satellites.items())),
+            *(row for key, values in header.optional_blocks.items() for row in block(key, values)),
+            marker,
+        )
+    check_lines(lines)
+    if _start(iter(enumerate(lines, 1))) != (data.version, header):
+        raise ParseError("ORBEX source header conflicts with the model")
+    stamp = f"* Written by {writer_software()}"
+    return lines if stamp in lines else (*lines[:2], stamp, *lines[2:])
+
+
+def _orbex_number(value: Decimal) -> str:
+    if not isinstance(value, Decimal) or not value.is_finite() or abs(value.adjusted()) > 99:
+        raise ParseError("ORBEX expects bounded finite Decimal values")
+    token = str(value)
+    if len(token) > 19:
+        token = f"{value:.12E}"
+    if len(token) > 19 or Decimal(token) != value:
+        raise ParseError("ORBEX value does not fit the native field exactly")
+    return f"{token:>19}"
+
+
+def _orbex_body(data):
+    previous = None
+    times = []
+    for block in data.epochs:
+        epoch = block.epoch
+        key = (epoch.year, epoch.month, epoch.day, epoch.hour, epoch.minute, epoch.second)
+        seconds = f"{epoch.second:15.12f}"
+        if (
+            epoch.system != data.header.time_system or len(seconds) != 15
+            or Decimal(seconds) != epoch.second or (previous is not None and key <= previous)
+        ):
+            raise ParseError("ORBEX epoch is not ordered, exact or in the header time scale")
+        times.append(key)
+        previous = key
+        keys = {(r.type, r.satellite) for r in block.records}
+        if (
+            not 1 <= block.satellite_count <= 999
+            or len({r.satellite for r in block.records}) != block.satellite_count
+            or len(keys) != len(block.records)
+        ):
+            raise ParseError("ORBEX invalid satellite count or duplicate record")
+        yield (
+            f"## {epoch.year:04d} {epoch.month:02d} {epoch.day:02d} {epoch.hour:02d} "
+            f"{epoch.minute:02d} {seconds} {block.satellite_count:3d}"
+        )
+        for row in block.records:
+            if (
+                len(row.values) not in _RECORD_COUNTS.get(row.type, ())
+                or len(row.satellite) != 3 or row.satellite not in data.header.satellites
+                or not row.satellite.isascii() or not row.satellite.isalnum()
+                or len(row.flags) != 14 or not row.flags.isascii()
+                or any(ord(c) < 32 for c in row.flags)
+            ):
+                raise ParseError("ORBEX invalid record type, count, satellite or flags")
+            yield f" {row.type} {row.satellite}{row.flags}{len(row.values)} " + " ".join(
+                _orbex_number(v) for v in row.values
+            )
+    if times:
+        for label, actual in zip(("START_TIME", "END_TIME"), (times[0], times[-1]), strict=True):
+            if label in data.header.description:
+                parts = data.header.description[label].split()[:6]
+                try:
+                    expected = (*map(int, parts[:5]), Decimal(parts[5]))
+                except (ValueError, InvalidOperation, IndexError) as exc:
+                    raise ParseError(f"ORBEX invalid {label} declaration") from exc
+                if expected != actual:
+                    raise ParseError(f"ORBEX epoch bounds conflict with {label}")
+    yield "-EPHEMERIS/DATA"
+    yield "%END_ORBEX"
+
+
 class OrbexWriter:
-    """Export parsed ORBEX 0.09 without modifying ephemeris records."""
+    """Write ORBEX 0.09 ephemerides from exact typed epoch and data records."""
 
     @staticmethod
     def write(data: OrbexFile, destination: str | Path | TextIO) -> None:
-        """Write the source product and add a comment below the two magic records."""
-        write_preserved(data, destination, OrbexFile, OrbexReader, comment="* {stamp}", index=2)
+        """Write native-unit records while preserving their declared source context."""
+        if not isinstance(data, OrbexFile) or data.version != "0.09" or not data.epochs:
+            raise ParseError("ORBEX writer requires a supported product with ephemerides")
+        header = _orbex_header(data)
+        # Validate before writing to a caller-owned stream; paths remain atomic.
+        body = tuple(_orbex_body(data))
+        write_text(destination, lambda stream: stream.writelines(
+            row + "\n" for row in (*header, *body)
+        ))

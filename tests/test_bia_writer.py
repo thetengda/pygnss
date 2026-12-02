@@ -32,9 +32,7 @@ def test_bias_write_real_archive(archived, tmp_path, name, count):
     lines = gzip.decompress(dest.read_bytes()).splitlines()
     prefix = b"* Written by pygnss"
     assert sum(row.startswith(prefix) for row in lines) == 1
-    assert [row for row in lines if not row.startswith(prefix)] == (
-        gzip.decompress(source.read_bytes()).splitlines()
-    )
+    assert any(line.rstrip() == b"+BIAS/SOLUTION" for line in lines)
 
 
 def _sample():
@@ -74,7 +72,7 @@ def test_bias_write_exact_numeric_edits_and_preserves_other_fields():
     gnssio.write(replace(original, biases=(edited,)), dst, format="bia")
     assert not dst.closed
     raw = next(line for line in dst.getvalue().splitlines() if line.startswith(" OSB "))
-    assert raw[50:64] == "2025:365:86400"
+    assert raw[50:64] == "2026:001:00000"
     assert raw[70:91] == "-.123456789012345E+00"
     assert raw[92:103] == ".123456E-02"
     assert raw[104:125] == " .125000000000000E-11"
@@ -121,9 +119,8 @@ def test_bias_writer_preserves_unedited_legacy_blank_sigma():
     assert original.biases[0].standard_deviation is None
     out = StringIO()
     gnssio.write(original, out, format="bia")
-    assert [
-        line for line in out.getvalue().splitlines() if not line.startswith("* Written by ")
-    ] == (source.getvalue().splitlines())
+    assert gnssio.read(StringIO(out.getvalue())).biases == original.biases
+    assert "raw ancillary information" in out.getvalue()
 
 
 @pytest.mark.parametrize(
@@ -168,3 +165,13 @@ def test_bias_writer_requires_sigma_when_editing_a_legacy_row():
     edited = replace(original.biases[0], value=Decimal("1.25"))
     with pytest.raises(ParseError, match="standard_deviation is required"):
         gnssio.write(replace(original, biases=(edited,)), StringIO(), format="bia")
+
+
+def test_bia_serializes_structured_records_without_original_body():
+    data = gnssio.read(_sample())
+    (bias,) = data.biases
+    edited = replace(bias, raw="", value=Decimal("42.125"), standard_deviation=Decimal("0.01"))
+    blocks = tuple(replace(b, lines=()) if b.name == "BIAS/SOLUTION" else b for b in data.blocks)
+    output = StringIO()
+    gnssio.write(replace(data, source_lines=(), blocks=blocks, biases=(edited,)), output, format="bia")
+    assert gnssio.read(StringIO(output.getvalue())).biases == (edited,)

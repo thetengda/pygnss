@@ -14,15 +14,20 @@ from .reader import Sp3Data, Sp3Record
 
 
 def _field(value: Decimal | None, *, clock: bool = False) -> str:
-    if value is None:
+    missing = value is None
+    if missing:
         value = Decimal("999999.999999") if clock else Decimal(0)
     if not isinstance(value, Decimal):
         value = Decimal(str(value))
+    if not value.is_finite() or value.adjusted() > 7:
+        raise ParseError("value outside SP3 F14.6 field")
     field = f"{value:14.6f}"
     if not value.is_finite() or len(field) != 14:
         raise ParseError("value outside SP3 F14.6 field")
-    if clock and int(value) == 999999 and value != Decimal("999999.999999"):
-        raise ParseError("value collides with missing SP3 clock sentinel")
+    if Decimal(field) != value:
+        raise ParseError("SP3 value cannot be represented exactly in F14.6")
+    if not missing and (int(value) == 999999 if clock else not value):
+        raise ParseError("value collides with a missing SP3 sentinel; use None")
     return field
 
 
@@ -63,6 +68,32 @@ def _record_line(record: Sp3Record, version: str) -> str:
         + _field(record.clock, clock=True)
         + text_tail[:tail_length]
     )
+
+
+def _correlation_line(record: Sp3Record, version: str) -> str | None:
+    std, corr = record.correlation_stddev, record.correlation_scaled
+    if not std and not corr:
+        return None
+    if version == "a" or (std and len(std) != 4) or (corr and len(corr) != 6):
+        raise ParseError("invalid SP3 EP/EV dimensions or source revision")
+    row = list(("EP" if record.kind == "P" else "EV").ljust(80))
+    std = std or (None,) * 4
+    corr = corr or (None,) * 6
+    for value, (start, stop) in zip(
+        (*std, *corr), ((4, 8), (9, 13), (14, 18), (19, 26),
+                       *((i, i + 8) for i in (27, 36, 45, 54, 63, 72))), strict=True,
+    ):
+        if value is None:
+            continue
+        if type(value) is not int or (
+            value < 0 if start < 27 else abs(value) >= 10_000_000
+        ):
+            raise ParseError("invalid SP3 standard deviation or correlation")
+        field = f"{value:{stop - start}d}"
+        if len(field) != stop - start:
+            raise ParseError("SP3 EP/EV value exceeds the field width")
+        row[start:stop] = field
+    return "".join(row).rstrip()
 
 
 def _stamp_header(lines: tuple[str, ...], revision: str) -> tuple[str, ...]:
@@ -131,14 +162,18 @@ class Sp3Writer:
         satellites = set(header.satellite_ids)
         for block in data.epochs:
             e = block.time
+            seconds = f"{e.second:11.8f}"
+            if len(seconds) != 11 or Decimal(seconds) != e.second:
+                raise ParseError("SP3 epoch cannot be represented exactly in F11.8")
             stream.write(
-                f"*  {e.year:4d} {e.month:2d} {e.day:2d} {e.hour:2d} {e.minute:2d} {e.second:11.8f}\n"
+                f"*  {e.year:4d} {e.month:2d} {e.day:2d} {e.hour:2d} {e.minute:2d} {seconds}\n"
             )
             for record in block.records:
                 if record.epoch != e or record.satellite not in satellites:
                     raise ParseError("SP3 record disagrees with its epoch or satellite header")
                 stream.write(_record_line(record, header.version) + "\n")
-                if record.raw_correlation is not None:
-                    stream.write(record.raw_correlation + "\n")
+                correlation = _correlation_line(record, header.version)
+                if correlation is not None:
+                    stream.write(correlation + "\n")
             stream.writelines(raw + "\n" for raw in block.unknown_lines)
         stream.write("EOF\n")

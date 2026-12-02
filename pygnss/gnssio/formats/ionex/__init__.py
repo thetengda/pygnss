@@ -1,6 +1,6 @@
 """IONEX ionosphere map readers and native-grid data models."""
 
-from .reader import GridAxis, IonexData, IonexHeader, IonexMap, IonexReader, IonexRow
+from .reader import GridAxis, IonexBias, IonexData, IonexHeader, IonexMap, IonexReader, IonexRow
 from .writer import IonexWriter
 
-__all__ = ["GridAxis", "IonexData", "IonexHeader", "IonexMap", "IonexReader", "IonexRow", "IonexWriter"]
+__all__ = ["GridAxis", "IonexBias", "IonexData", "IonexHeader", "IonexMap", "IonexReader", "IonexRow", "IonexWriter"]

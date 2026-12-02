@@ -62,11 +62,10 @@ support plain ASCII and gzip with atomic replacement; for an unnamed text stream
 specify `format="rinex"`. The writer adds a provenance comment once. It neither
 converts between versions nor builds a new header.
 
-NAV preserves original message lines, including RINEX 4 markers, correction
-messages and opaque payloads. For ephemerides with a known layout, numeric edits
-to the existing clock and orbit grids must fit the native 19-column scientific
-fields exactly; identities, epochs and grid dimensions cannot be edited. Correction
-and opaque messages are write-through only. NAV records need their source lines.
+NAV generates EPH, STO, EOP and ION records from the typed epoch, message
+identifiers and native data fields. Numbers must fit the 19-character scientific
+fields exactly. Original data rows are not required for these messages. Unknown
+RINEX 4 message bodies remain opaque and can be written through unchanged.
 
 MET writes GPS time at whole-second resolution, preserving the order of declared
 weather codes and the distinction between blanks and numeric zero. Edited values
@@ -96,6 +95,8 @@ partially written output; the stream remains open.
 ## Write SP3
 
 SP3-a/c/d can be written as plain ASCII, gzip, or to an open text stream.
+P/V and supported EP/EV records are generated from typed fields. Values and
+epochs that cannot fit their file precision exactly are rejected, not rounded.
 For a path, the writer replaces the destination only after successful serialization;
 a validation or encoding failure leaves any existing destination intact. Unsupported
 archive suffixes such as `.sp3.zip` are rejected. A caller-owned stream remains open
@@ -110,15 +111,13 @@ biases = gnssio.read("original.BIA.gz")
 gnssio.write(biases, "rewritten.BIA.gz")
 ~~~
 
-Bias-SINEX 1.00 writes a parsed product, retaining source records and opaque metadata,
-including legacy comment bytes when read from a path or binary stream. Only bias estimates,
-standard deviations, slopes and slope standard deviations may be edited. They must be
-finite `Decimal` values that fit the native columns exactly. An edited row must include its
-bias standard deviation, and a slope standard deviation requires a slope. Unedited
-legacy rows are preserved even when their bias standard deviation is blank.
-The writer does not reorder/filter rows, synthesize a header, change validity intervals,
-convert units, or infer or alter a bias datum. Original epoch spellings (including WUM
-end-of-day `86400`) are retained. Output newlines are LF.
+Bias-SINEX 1.00 generates solution rows from typed identifiers, validity epochs,
+native bias values, standard deviations and slopes. Opaque extensions, blocks and
+legacy comment bytes can be retained. With a source file, its row identities, units
+and validity must not change; numeric edits must fit exactly and supply a standard
+deviation. A slope standard deviation requires a slope for edited source rows.
+Unedited legacy blank uncertainties remain blank. WUM's end-of-day GPS spelling
+is normalized to the next day's midnight without changing the epoch. Output uses LF.
 
 Plain and gzip paths are replaced only after successful serialization. For a caller-owned
 text stream, specify `format="bia"` when unnamed. The stream must support any preserved
@@ -141,13 +140,16 @@ gnssio.write(gnssio.read("original.obx.gz"), "copy.obx.gz")
   Whitespace between values and inter-record comments are not retained.
 - **IONEX 1.0:** edits use native integer grid cells in complete TEC/RMS/HEIGHT
   maps. Preserve the source header and grid; missing cells remain 9999. Header
-  auxiliary records (including DCB) stay uninterpreted. Extra body records
+  standard satellite and station DCBs are also generated from typed ns fields. Extra body records
   remain within their map or at the end of the body, not at their original line.
-- **ANTEX, SINEX, SINEX_TRO, ORBEX:** export the unmodified parsed model in its
-  original version, keeping source records and opaque blocks. Edits are rejected.
-  Output adds provenance and normalizes line endings. Use `format="sinex-tro"`
-  for troposphere products named `.SNX`; `format="satellite-sinex"` enforces the
-  satellite metadata profile.
+- **ANTEX:** generate typed calibration identities, validity, offsets and grids.
+- **SINEX:** generate modeled site, solution, matrix and satellite records. Unmodeled
+  blocks stay opaque. Use `format="satellite-sinex"` to enforce that profile.
+- **SINEX_TRO:** generate modeled zenith and slant solution rows; keep their declared
+  units. Unmodeled blocks, including ancillary site/covariance data, stay opaque.
+  Use `format="sinex-tro"` when the filename ends in `.SNX`.
+- **ORBEX:** generate epoch, attitude, orbit and clock records from precise typed
+  fields. Declared epoch bounds must still match the data.
 
 The writers do not synthesize headers or convert versions. Plain/gzip paths are
 replaced only on success. An unnamed text stream requires an explicit format,
