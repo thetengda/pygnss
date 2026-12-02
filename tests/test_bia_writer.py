@@ -67,7 +67,7 @@ def test_bias_write_exact_numeric_edits_and_preserves_other_fields():
         row,
         value=Decimal("-0.123456789012345"),
         standard_deviation=Decimal("0.00123456"),
-        slope=None,
+        slope=Decimal("1.25e-12"),
         slope_standard_deviation=Decimal(0),
     )
     dst = StringIO()
@@ -77,7 +77,7 @@ def test_bias_write_exact_numeric_edits_and_preserves_other_fields():
     assert raw[50:64] == "2025:365:86400"
     assert raw[70:91] == "-.123456789012345E+00"
     assert raw[92:103] == ".123456E-02"
-    assert raw[104:125].isspace()
+    assert raw[104:125] == " .125000000000000E-11"
     assert raw[126:137] == ".000000E+00"
     assert raw[137:] == row.raw[137:]
     reread = gnssio.read(StringIO(dst.getvalue()))
@@ -113,3 +113,58 @@ def test_bias_writer_rejects_zip(tmp_path):
     with pytest.raises(UnsupportedFormatError, match="plain text or gzip"):
         gnssio.write(gnssio.read(_sample()), dst, format="bia")
     assert not dst.exists()
+
+
+def test_bias_writer_preserves_unedited_legacy_blank_sigma():
+    source = _sample()
+    original = gnssio.read(source)
+    assert original.biases[0].standard_deviation is None
+    out = StringIO()
+    gnssio.write(original, out, format="bia")
+    assert [
+        line for line in out.getvalue().splitlines() if not line.startswith("* Written by ")
+    ] == (source.getvalue().splitlines())
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"standard_deviation": None}, "standard_deviation is required"),
+        ({"slope": None}, "requires a slope"),
+    ],
+)
+def test_bias_writer_rejects_inconsistent_numeric_edits(changes, message, tmp_path):
+    source = _sample().getvalue()
+    lines = source.splitlines()
+    index = next(i for i, line in enumerate(lines) if line.startswith(" OSB "))
+    row = lines[index]
+    lines[index] = row[:92] + " .10000E+00" + row[103:126] + " .20000E+00" + row[137:]
+    original = gnssio.read(StringIO("\n".join(lines) + "\n"))
+    edited = replace(original.biases[0], **changes)
+    target = tmp_path / "existing.bia"
+    target.write_bytes(b"keep")
+    with pytest.raises(ParseError, match=message):
+        gnssio.write(replace(original, biases=(edited,)), target)
+    assert target.read_bytes() == b"keep"
+
+
+def test_bias_writer_allows_removing_slope_and_slope_sigma_together():
+    original = gnssio.read(_sample())
+    edited = replace(
+        original.biases[0],
+        slope=None,
+        slope_standard_deviation=None,
+        standard_deviation=Decimal("0.01"),
+    )
+    out = StringIO()
+    gnssio.write(replace(original, biases=(edited,)), out, format="bia")
+    (actual,) = gnssio.read(StringIO(out.getvalue())).biases
+    assert actual.standard_deviation == Decimal("0.01")
+    assert actual.slope is None and actual.slope_standard_deviation is None
+
+
+def test_bias_writer_requires_sigma_when_editing_a_legacy_row():
+    original = gnssio.read(_sample())
+    edited = replace(original.biases[0], value=Decimal("1.25"))
+    with pytest.raises(ParseError, match="standard_deviation is required"):
+        gnssio.write(replace(original, biases=(edited,)), StringIO(), format="bia")

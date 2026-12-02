@@ -2,7 +2,7 @@
 
 import gzip
 from dataclasses import replace
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from io import StringIO
 
 import pytest
@@ -162,15 +162,24 @@ def test_obs_writer_402_preserves_picoseconds_and_clock_in_separate_columns(offs
         "> 2025 01 01 00 00  1.1234567  0  1       0.000000001234",
         "> 2025 01 01 00 00 59.9999999  0  1      " + offset + " 00009",
     )
-    data = gnssio.read(StringIO(source))
-    assert data.observations[0].epoch.second == Decimal("59.999999900009")
-    out = StringIO()
-    gnssio.write(data, out, format="rinex")
-    row = out.getvalue().split("END OF HEADER\n")[1].splitlines()[0]
-    assert row[18:29] == " 59.9999999"
-    assert row[41:56] == offset
-    assert row[56:] == " 00009"
-    assert gnssio.read(StringIO(out.getvalue())).records == data.records
+    with localcontext() as ctx:
+        ctx.prec = 8
+        data = gnssio.read(StringIO(source))
+        assert data.observations[0].epoch.second == Decimal("59.999999900009")
+        out = StringIO()
+        gnssio.write(data, out, format="rinex")
+        row = out.getvalue().split("END OF HEADER\n")[1].splitlines()[0]
+        assert row[18:29] == " 59.9999999"
+        assert row[41:56] == offset
+        assert row[56:] == " 00009"
+        assert gnssio.read(StringIO(out.getvalue())).records == data.records
+
+
+@pytest.mark.parametrize("tail", [" 000098", " 0099", "100009"])
+def test_obs_402_rejects_malformed_picosecond_columns(tail):
+    source = _source("4.02").replace("0.000000001234\n", "0.000000001234" + tail + "\n")
+    with pytest.raises(ParseError, match="picosecond"):
+        gnssio.read(StringIO(source))
 
 
 @pytest.mark.parametrize(

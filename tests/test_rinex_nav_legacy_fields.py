@@ -128,3 +128,12 @@ def test_mixed_304_archive(archived):
         expected = float(raw.replace("D", "E")) if raw else None
         named = {f.name: (f.value, f.unit) for f in record.named_fields}
         assert named[name] == (expected, unit)
+
+
+@pytest.mark.parametrize("version", ["3.02", "3.03", "3.04", "3.05"])
+def test_legacy_nav_qzss_accepts_space_padded_prn(version):
+    source = _navigation(version, "J", 7).getvalue().replace("\nJ01 ", "\nJ 1 ")
+    (record,) = gnssio.read(StringIO(source)).navigation
+    assert record.satellite == "J01"
+    assert record.raw_lines[0].startswith("J 1 ")
+    assert {field.name: field.value for field in record.named_fields}["fit_interval_flag"] == 72

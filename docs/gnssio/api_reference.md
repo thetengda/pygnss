@@ -35,7 +35,8 @@ LLI, SSI, and receiver clock offsets. Flag 3/4 event updates control the layout
 for subsequent records. Numeric edits must fit the native fields exactly;
 they are not silently rounded. RINEX 2 uses two-digit years (1980–2079), wrapped
 satellite and measurement rows, and nanosecond receiver clock offsets. RINEX 4.02
-supports picosecond epochs via the optional five-digit extension. Whitespace is
+supports picosecond epochs via the optional five-digit extension, independent of the
+caller's Decimal precision. Malformed extensions are rejected. Whitespace is
 regenerated; the write is not a byte-for-byte copy. The writer does not update source header summaries
 such as declared time bounds or observation totals after edits.
 
@@ -85,7 +86,9 @@ gnssio.write(biases, "rewritten.BIA.gz")
 Bias-SINEX 1.00 writes a parsed product, retaining source records and opaque metadata,
 including legacy comment bytes when read from a path or binary stream. Only bias estimates,
 standard deviations, slopes and slope standard deviations may be edited. They must be
-finite `Decimal` values that fit the native columns exactly; optional values can be blank.
+finite `Decimal` values that fit the native columns exactly. An edited row must include its
+bias standard deviation, and a slope standard deviation requires a slope. Unedited
+legacy rows are preserved even when their bias standard deviation is blank.
 The writer does not reorder/filter rows, synthesize a header, change validity intervals,
 convert units, or infer or alter a bias datum. Original epoch spellings (including WUM
 end-of-day `86400`) are retained. Output newlines are LF.

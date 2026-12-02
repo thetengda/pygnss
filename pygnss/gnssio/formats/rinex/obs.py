@@ -138,7 +138,11 @@ def iter_observations(lines: Lines, header: RinexHeader):
                 flag, count = int(line[31:32]), int(line[32:35])
                 parts = line[1:29].split()
                 clock = line[41:56].strip()
-                suffix = line[57:62].strip() if Decimal(header.version) >= Decimal("4.02") else ""
+                suffix = ""
+                if header.version == "4.02" and (extra := line[56:].rstrip()):
+                    if not parts or not re.fullmatch(r" [0-9]{5}", extra):
+                        raise ValueError("invalid RINEX 4.02 picosecond suffix")
+                    suffix = extra[1:]
             else:
                 flag, count = int(line[28:29]), int(line[29:32])
                 parts = line[:26].split()

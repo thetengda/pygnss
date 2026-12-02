@@ -126,13 +126,18 @@ def calendar(
     if len(parts) != 6:
         raise ValueError("expected six epoch fields")
     y, m, d, h, minute = [int(x) for x in parts[:5]]
-    sec = Decimal(parts[5])
+    seconds = parts[5]
+    if second_tail:
+        if not (
+            re.fullmatch(r"[0-9]{1,2}\.[0-9]{7}", seconds)
+            and re.fullmatch(r"[0-9]{5}", second_tail)
+        ):
+            raise ValueError("invalid RINEX 4.02 picosecond epoch")
+        # Decimal construction from text is exact, regardless of the caller's context.
+        seconds += second_tail
+    sec = Decimal(seconds)
     if not sec.is_finite() or not 0 <= sec < 61:
         raise ValueError("seconds outside 0–60")
-    if second_tail:
-        if not re.fullmatch(r"\d{5}", second_tail):
-            raise ValueError("invalid RINEX 4.02 picosecond suffix")
-        sec = sec.quantize(Decimal("0.0000001")) + Decimal(second_tail).scaleb(-12)
     return Epoch(year_2digit(y) if short_year else y, m, d, h, minute, sec, system)
 
 

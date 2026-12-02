@@ -61,6 +61,12 @@ def _row(original: "Bias", edited: "Bias") -> str:
         field = " " * (end - start) if new is None else _encoded(new, digits, end - start, attr)
         row = row.ljust(end)
         row = row[:start] + field + row[end:]
+    if row != original.raw:
+        # Preserve legacy source rows verbatim unless the caller changed them.
+        if edited.standard_deviation is None:
+            raise ParseError("Bias-SINEX standard_deviation is required for an edited row")
+        if edited.slope is None and edited.slope_standard_deviation is not None:
+            raise ParseError("Bias-SINEX slope_standard_deviation requires a slope")
     return row
 
 

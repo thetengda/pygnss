@@ -45,15 +45,22 @@ def _fields(row: str, start: int, n: int) -> tuple[float | None, ...]:
     return tuple(number(row[start + 19 * i : start + 19 * (i + 1)]) for i in range(n))
 
 
+def _normalized_prn(prn: str, version: str) -> str:
+    """Zero-pad the space-padded satellite fields allowed by legacy layouts."""
+    if version == "2.12" and re.fullmatch(r"[EJ] [0-9]", prn):
+        return prn[0] + "0" + prn[2]
+    if version.startswith("3.") and re.fullmatch(r"J [0-9]", prn):
+        return "J0" + prn[2]
+    return prn
+
+
 def _eph(src, message, subtype, rows, *, version, legacy=False, header_line=None):
     first = rows[0]
     prefix = 22 if legacy else 23
     start = 2 if legacy else 3
     short_year = legacy or (version == "2.12" and src[0] == "J")
     epoch = calendar(first[start:prefix].split(), _NAV_SYSTEMS[src[0]], short_year=short_year)
-    prefix_id = first[:start].strip()
-    if version == "2.12" and not legacy:
-        prefix_id = f"{prefix_id[0]}{int(prefix_id[1:]):02d}"
+    prefix_id = _normalized_prn(first[:start], version)
     if not legacy and prefix_id != src:
         raise ValueError(f"epoch satellite {prefix_id!r} differs from {src}")
     clock = _fields(first, prefix, 3)
@@ -80,14 +87,12 @@ def _iter_legacy(lines: Lines, header: RinexHeader):
                 and first[:1] == header.system
             )
             numeric_prn = short and not prefixed_v2
-            if prefixed_v2:
-                src = f"{first[0]}{int(first[1:3]):02d}"
-            elif numeric_prn:
+            if numeric_prn:
                 if not header.system or header.system not in _NAV_SYSTEMS:
                     raise ValueError("missing RINEX 2 navigation system")
                 src = f"{header.system}{int(first[:2]):02d}"
             else:
-                src = first[:3]
+                src = _normalized_prn(first[:3], header.version)
             if not re.fullmatch(r"[GRECJIS]\d{2}", src):
                 raise ValueError(f"invalid ephemeris satellite {src!r}")
             if src[0] == "R":
