@@ -68,6 +68,7 @@ class IonexHeader:
     height_km: GridAxis
     exponent: int
     records: tuple[tuple[str, str], ...]
+    version_record: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +151,8 @@ def _axis(value: str) -> GridAxis:
 def read_header(lines: Iterator[str]) -> IonexHeader:
     """Consume only the IONEX header, leaving the stream at the body."""
     try:
-        label, value = _record(next(lines))
+        version_record = next(lines).rstrip("\r\n")
+        label, value = _record(version_record)
         if label != "IONEX VERSION / TYPE" or value[20:21] != "I":
             raise ParseError("missing IONEX version/type record")
         version = value[:8].strip()
@@ -213,6 +215,7 @@ def read_header(lines: Iterator[str]) -> IonexHeader:
             height,
             exp,
             tuple(records),
+            version_record,
         )
     except ParseError:
         raise

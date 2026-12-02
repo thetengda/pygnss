@@ -8,6 +8,7 @@ import pytest
     [
         ("igs/IGS0OPSFIN_20250010000_01D_30S_CLK.CLK.gz", 143442),
         ("revisions/qzf24170.clk", 49756),
+        ("code-clk/COD21730.CLK.Z", 234651),
         ("code-clk/COD21730_v3.CLK.Z", 234651),
         ("code-clk/COD21730_v3.CLK_05S.Z", 997851),
     ],

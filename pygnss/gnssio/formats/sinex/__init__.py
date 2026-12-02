@@ -1,12 +1,14 @@
 """SINEX solution products and IGS satellite metadata."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
+from pathlib import Path
 from typing import TextIO
 
 from ...core.base import TextReader
 from ...core.exceptions import ParseError
 from ...models.time import Epoch, TimeSystem
+from ..preserved import write_preserved
 from .base import Block, Header, epoch, frame, header, number
 
 
@@ -115,6 +117,7 @@ class Sinex:
     matrices: tuple[Matrix, ...]
     statistics: tuple[tuple[str, Decimal], ...]
     satellites: tuple[SatelliteMetadata, ...]
+    source_lines: tuple[str, ...] = field(default=(), compare=False, repr=False)
 
 
 def _dec(value: str) -> Decimal:
@@ -221,7 +224,10 @@ class SinexReader(TextReader):
     @classmethod
     def parse(cls, stream: TextIO, **options) -> Sinex:
         """Parse a text stream; unknown blocks are retained and malformed known rows raise ParseError."""
-        version, raw, blocks = frame(stream, "SNX", lambda v: v in ("2.01", "2.02", "1.10"))
+        source: list[str] = []
+        version, raw, blocks = frame(
+            stream, "SNX", lambda v: v in ("2.01", "2.02", "1.10"), source_lines=source
+        )
         rows: dict[str, list] = {}
         matrices = []
         sat = []
@@ -300,6 +306,7 @@ class SinexReader(TextReader):
             tuple(matrices),
             tuple(rows.get("SOLUTION/STATISTICS", [])),
             tuple(sat),
+            tuple(source),
         )
 
 
@@ -313,3 +320,20 @@ class SatelliteSinexReader(SinexReader):
         if not any(block.name.startswith("SATELLITE/") for block in data.blocks):
             raise ParseError("no satellite metadata blocks found")
         return data
+
+
+class SinexWriter:
+    """Export parsed SINEX solutions and preserve all raw blocks."""
+
+    @classmethod
+    def write(cls, data: Sinex, destination: str | Path | TextIO) -> None:
+        """Write the unmodified solution in its original version."""
+        write_preserved(data, destination, Sinex, cls._reader, comment="* {stamp}", index=1)
+
+    _reader = SinexReader
+
+
+class SatelliteSinexWriter(SinexWriter):
+    """Apply the satellite metadata profile before exporting SINEX."""
+
+    _reader = SatelliteSinexReader

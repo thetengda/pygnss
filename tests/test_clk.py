@@ -164,8 +164,8 @@ def test_clk_write_rejects_epoch_scale_and_submicrosecond_edits():
             gnssio.write(changed, StringIO(), format="clk")
 
 
-def test_clk_200_can_be_read_but_not_written():
-    """Read legacy short station IDs but keep writing outside the 2.00 scope."""
+def test_clk_200_round_trip():
+    """Write legacy short station IDs in their source revision."""
     from pygnss import gnssio
 
     source = _clock("2.00", [
@@ -176,9 +176,11 @@ def test_clk_200_can_be_read_but_not_written():
     assert data.records[0].identifier == "WTZR"
     assert data.records[0].bias_s == Decimal("1.57157520006e-4")
     out = StringIO()
-    with pytest.raises(UnsupportedFormatError, match="2.00"):
-        gnssio.write(data, out, format="clk")
-    assert out.getvalue() == ""
+    gnssio.write(data, out, format="clk")
+    result = gnssio.read(StringIO(out.getvalue()), format="clk")
+    assert result.version == "2.00" and result.records == data.records
+    assert result.header.entries[-1][0] == "COMMENT"
+    assert out.getvalue().splitlines()[-1][:8] == "AR WTZR "
 
 
 @pytest.mark.parametrize("version", ["3.00", "3.02", "3.04"])

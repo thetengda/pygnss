@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from math import isfinite
 from typing import TextIO
@@ -11,6 +11,7 @@ from typing import TextIO
 from ...core.base import TextReader
 from ...core.exceptions import ParseError, UnsupportedFormatError
 from ...models.time import Epoch, TimeSystem
+from ..preserved import capture_lines
 
 Field = tuple[str, str]
 AngleGrid = tuple[Decimal, Decimal, Decimal]
@@ -114,6 +115,7 @@ class AntexData:
     header: AntexHeader
     antennas: tuple[Antenna, ...]
     extra_records: tuple[Field, ...] = ()
+    source_lines: tuple[str, ...] = field(default=(), compare=False, repr=False)
 
 
 _STARTS_V1 = {"START OF FREQUENCY": "PHASE", "START OF FREQ RMS": "PHASE_RMS"}
@@ -413,11 +415,12 @@ class AntexReader(TextReader):
         """
         if options:
             raise TypeError(f"unexpected ANTEX options: {', '.join(options)}")
-        lines = iter(stream)
+        source: list[str] = []
+        lines = capture_lines(stream, source)
         header = read_header(lines)
         extra: list[Field] = []
         antennas = tuple(_body(lines, header, extra, strict=strict))
-        return AntexData(header.version, header, antennas, tuple(extra))
+        return AntexData(header.version, header, antennas, tuple(extra), tuple(source))
 
     @classmethod
     def iter_records(cls, stream: TextIO, *, strict: bool = True) -> Iterator[Antenna]:

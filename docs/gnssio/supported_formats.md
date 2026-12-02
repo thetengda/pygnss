@@ -13,16 +13,16 @@ not that `read()` returns a lazy object.
 | RINEX MET 2.x, 3.x, 4.x | Partial | Same-version | Yes | BKG 2.00/3.05 and GFZ 4.00 archive round trips | [IGS RINEX](https://files.igs.org/pub/data/format/); additional revisions and sensor fields not exhaustively checked |
 | CRINEX 1.0 / 3.0 | Partial | Codec helper | No | Real CRINEX 3 and 2.10 observation round-trip via CRINEX 1 | [RNXCMP](https://terras.gsi.go.jp/ja/crx2rnx.html); optional Hatanaka extra, whole file, RNXCMP 4.1.0 rejects RINEX 4.02 high-precision OBS |
 | SP3-a/c/d | Partial | Yes | Yes | Real c/d numeric cross-check and round trips; SP3-a synthetic | [IGS SP3](https://files.igs.org/pub/data/format/); writer requires parsed header/layout, not arbitrary generated orbits |
-| CLK 2.00 / 3.00 / 3.02 / 3.04 | Partial | 3.x only | Yes | Real CODE 2.00, IGS 3.00, QZSS 3.02 and CODE 3.04 (30 s / 5 s) | [IGS CLK](https://files.igs.org/pub/data/format/); writer keeps source revision, time scale and header; no header synthesis |
-| ANTEX 1.4 / 2.0 | Partial | No | Yes | Real IGS 1.4 and v2 receiver/satellite; CODE/GAIN synthetic | [IGS ANTEX](https://files.igs.org/pub/data/format/); reader only |
-| IONEX 1.0 | Partial | No | Yes | Real CODE TEC/RMS; HEIGHT and missing sentinel tests | [IGS IONEX](https://files.igs.org/pub/data/format/ionex1.pdf); auxiliary DCB raw, no interpolation |
-| IGS ERP v2 | Partial | No | Yes | Real archive and independent numeric comparison | [IGS ERP](https://files.igs.org/pub/data/format/erp.txt); IERS EOP is separate |
-| SINEX 2.02 | Partial | No | No | Real IGS20 estimates and PSD | [IERS SINEX](https://www.iers.org/IERS/EN/Organization/AnalysisCoordinator/SinexFormat/sinex.html); unmodeled blocks are raw |
+| CLK 2.00 / 3.00 / 3.02 / 3.04 | Partial | Same-version | Yes | Real CODE 2.00, IGS 3.00, QZSS 3.02 and CODE 3.04 (30 s / 5 s) | [IGS CLK](https://files.igs.org/pub/data/format/); writer keeps source revision, time scale and header; no header synthesis |
+| ANTEX 1.4 / 2.0 | Partial | Source-preserving | Yes | Real IGS 1.4 and v2 receiver/satellite; CODE/GAIN synthetic | [IGS ANTEX](https://files.igs.org/pub/data/format/); no calibration edits |
+| IONEX 1.0 | Partial | Same-version | Yes | Real CODE TEC/RMS; HEIGHT and missing sentinel tests | [IGS IONEX](https://files.igs.org/pub/data/format/ionex1.pdf); auxiliary DCB raw, no interpolation |
+| IGS ERP v2 | Partial | Same-version | Yes | Real archive and independent numeric comparison | [IGS ERP](https://files.igs.org/pub/data/format/erp.txt); IERS EOP is separate |
+| SINEX 2.02 | Partial | Source-preserving | No | Real IGS20 estimates and PSD | [IERS SINEX](https://www.iers.org/IERS/EN/Organization/AnalysisCoordinator/SinexFormat/sinex.html); unmodeled blocks are raw |
 | Bias-SINEX 1.00 | Partial | Yes | No | Real WUM/CAS/CODE write round trips; 33,782 CAS/CODE records also checked independently | [IGS Bias-SINEX](https://files.igs.org/pub/data/format/sinex_bias_100.pdf); OSB/DSB/DCB, no inference of reference conventions or application of discontinuities |
-| SINEX_TRO 1.x / 2.00 | Partial | No | No | Real NGL 1.x zenith and CODE 2.00 zenith/gradients; 2.00 slant synthetic | [IGS SINEX_TRO](https://files.igs.org/pub/data/format/sinex_tro_v2.00.pdf); site/covariance blocks raw |
-| Satellite metadata SINEX 1.10 | Partial | No | No | Real metadata inside 2.02 SINEX envelope | [IGS satellite metadata](https://files.igs.org/pub/station/general/); typed selected blocks; source records preserved |
+| SINEX_TRO 1.x / 2.00 | Partial | Source-preserving | No | Real NGL 1.x zenith and CODE 2.00 zenith/gradients; 2.00 slant synthetic | [IGS SINEX_TRO](https://files.igs.org/pub/data/format/sinex_tro_v2.00.pdf); site/covariance blocks raw |
+| Satellite metadata SINEX 1.10 | Partial | Source-preserving | No | Real metadata inside 2.02 SINEX envelope | [IGS satellite metadata](https://files.igs.org/pub/station/general/); typed selected blocks; source records preserved |
 | GEO SBAS | Experimental | No | Yes | IGS/CNES format example and synthetic structural tests | [IGS GEO SBAS](https://files.igs.org/pub/data/format/geo_sbas.txt); raw payload, no full-day archive regression or navigation solution |
-| ORBEX draft 0.09 | Partial | No | See parser | WUM real daily ATT and synthetic POS/ATT | [NOAA ORBEX](https://geodesy.noaa.gov/pub/ORBEX/ORBEX009.pdf); not every record layout tested on real products |
+| ORBEX draft 0.09 | Partial | Source-preserving | See parser | WUM real daily ATT and synthetic POS/ATT | [NOAA ORBEX](https://geodesy.noaa.gov/pub/ORBEX/ORBEX009.pdf); not every record layout tested on real products |
 | IGS SSR v1.0 | Partial | No | Yes | Real CNES 4076: eight IDF001=3 subtypes; additional synthetic payloads | [IGS SSR](https://files.igs.org/pub/data/format/igs_ssr_v1.pdf); see [message coverage](rtcm.md) |
 | RTCM 3/MSM1–7/RTCM SSR | Partial | No | Yes | Real RTCM3 transport and some native station records compared | [RTCM](https://www.rtcm.org/); 1005/1006/4076 native, optional adapter for many bodies, coverage by ID in [message coverage](rtcm.md) |
 | RTCM 2.x | Partial | No | Yes | Real stream in recovery mode; strict parity and synthetic checks | [RTCM](https://www.rtcm.org/); 1/3/9 native, others raw |
@@ -40,5 +40,6 @@ not that `read()` returns a lazy object.
 | Leap-seconds.list | Partial | No | N/A | Known independent transition and epoch anchors | [IANA tzdata](https://data.iana.org/time-zones/tzdb/leap-seconds.list); caller supplies current table, no network on import |
 | UBX, SBF, NovAtel OEM, Trimble RT17 | Planned | No | No | None | Optional receiver extensions; no generic signatures that imply support |
 
-RINEX OBS/NAV/MET, SP3, CLK and Bias-SINEX 1.00 writers are exposed through `gnssio.write()`. To use the
-Hatanaka encoder, import `compress_crinex` from `pygnss.gnssio.formats.rinex`.
+Use `gnssio.write()` for the registered writers. **Source-preserving** means export
+of an unmodified parsed product with provenance, not structured edits. The Hatanaka
+codec helper is `compress_crinex` in `pygnss.gnssio.formats.rinex`.

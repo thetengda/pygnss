@@ -9,8 +9,7 @@
 - `validate(source, *, format=None, member=None, **options)`: return a `ValidationReport`
   with categorized errors and warnings.
 - `write(data, destination, *, format=None, **options)`: use the registered writer for the
-  given format or recognized destination suffix. RINEX OBS/NAV/MET, SP3, CLK and Bias-SINEX
-  1.00 are registered.
+  given format or recognized destination suffix. See [format coverage](supported_formats.md).
 - `supported_formats()`: canonical registered keys, not a specification coverage certification.
 - `parse_product_filename(name)`: parse nominal IGS filename fields, not file contents.
 
@@ -83,7 +82,7 @@ clocks = gnssio.read("original.clk.gz")
 gnssio.write(clocks, "rewritten.clk.gz")
 ```
 
-A parsed CLK 3.00, 3.02 or 3.04 product can be written as ASCII, gzip, or to an
+A parsed CLK 2.00, 3.00, 3.02 or 3.04 product can be written as ASCII, gzip, or to an
 open text stream (supply `format="clk"` for an unnamed stream). The writer keeps
 the original header entries, record order and time system; it does not generate a
 header, change revisions, or convert time systems. Number fields are regenerated,
@@ -126,9 +125,37 @@ text stream, specify `format="bia"` when unnamed. The stream must support any pr
 legacy characters (for byte-preserving output to a UTF-8 wrapper, use
 `errors="surrogateescape"`).
 
+## Write other precise products
+
+```python
+from pygnss import gnssio
+
+gnssio.write(gnssio.read("original.erp.gz"), "copy.erp")
+gnssio.write(gnssio.read("original.inx.gz"), "copy.inx.gz")
+gnssio.write(gnssio.read("original.obx.gz"), "copy.obx.gz")
+```
+
+- **ERP v2:** numerical edits use native-unit `Decimal` values. Column order and
+  UT1 reference come from the source header. Only trailing optional fields may
+  be omitted; MJD must match the first column and increase strictly.
+  Whitespace between values and inter-record comments are not retained.
+- **IONEX 1.0:** edits use native integer grid cells in complete TEC/RMS/HEIGHT
+  maps. Preserve the source header and grid; missing cells remain 9999. Header
+  auxiliary records (including DCB) stay uninterpreted. Extra body records
+  remain within their map or at the end of the body, not at their original line.
+- **ANTEX, SINEX, SINEX_TRO, ORBEX:** export the unmodified parsed model in its
+  original version, keeping source records and opaque blocks. Edits are rejected.
+  Output adds provenance and normalizes line endings. Use `format="sinex-tro"`
+  for troposphere products named `.SNX`; `format="satellite-sinex"` enforces the
+  satellite metadata profile.
+
+The writers do not synthesize headers or convert versions. Plain/gzip paths are
+replaced only on success. An unnamed text stream requires an explicit format,
+remains open, and can hold partial output after an error.
+
 ## Writer provenance
 
-RINEX OBS and CLK outputs add a `COMMENT` before `END OF HEADER`; SP3-d outputs add an
+RINEX and CLK outputs add a `COMMENT` before `END OF HEADER`; SP3-d outputs add an
 `/*` record before the first epoch. The comment identifies pygnss and includes
 its version when available and when it fits. Bias-SINEX adds an asterisk comment
 after the original version line. SP3-a/c keep their four comment

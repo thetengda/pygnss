@@ -1,12 +1,14 @@
 """Reader for ORBEX 0.09 orbit, clock and attitude products."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import TextIO
 
 from ...core.base import TextReader
 from ...core.exceptions import ParseError, UnsupportedFormatError
 from ...models.time import Epoch, TimeSystem
+from ..preserved import capture_lines, write_preserved
 
 _RECORD_COUNTS = {
     "ATT": {4},
@@ -62,6 +64,7 @@ class OrbexFile:
     version: str
     header: OrbexHeader
     epochs: tuple[OrbexEpoch, ...]
+    source_lines: tuple[str, ...] = field(default=(), compare=False, repr=False)
 
 
 def _start(rows):
@@ -206,9 +209,22 @@ class OrbexReader(TextReader):
     @classmethod
     def parse(cls, stream: TextIO, **options) -> OrbexFile:
         """Read an ORBEX 0.09 product into a header and tuple of epochs."""
-        rows = enumerate((line.rstrip("\r\n") for line in stream), 1)
+        source: list[str] = []
+        rows = enumerate((line.rstrip("\r\n") for line in capture_lines(stream, source)), 1)
         version, header = _start(rows)
-        return OrbexFile(version, header, tuple(_read_epochs(rows, header)))
+        epochs = tuple(_read_epochs(rows, header))
+        if any(line.strip() and not line.startswith("*") for _, line in rows):
+            raise ParseError("ORBEX data following %END_ORBEX")
+        return OrbexFile(version, header, epochs, tuple(source))
 
 
-__all__ = ["OrbexEpoch", "OrbexFile", "OrbexHeader", "OrbexReader", "OrbexRecord"]
+__all__ = ["OrbexEpoch", "OrbexFile", "OrbexHeader", "OrbexReader", "OrbexRecord", "OrbexWriter"]
+
+
+class OrbexWriter:
+    """Export parsed ORBEX 0.09 without modifying ephemeris records."""
+
+    @staticmethod
+    def write(data: OrbexFile, destination: str | Path | TextIO) -> None:
+        """Write the source product and add a comment below the two magic records."""
+        write_preserved(data, destination, OrbexFile, OrbexReader, comment="* {stamp}", index=2)

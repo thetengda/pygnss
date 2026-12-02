@@ -9,6 +9,7 @@ from .reader import (
     Calibration,
     PatternRow,
 )
+from .writer import AntexWriter
 
 __all__ = [
     "Antenna",
@@ -16,6 +17,7 @@ __all__ = [
     "AntexData",
     "AntexHeader",
     "AntexReader",
+    "AntexWriter",
     "Calibration",
     "PatternRow",
 ]

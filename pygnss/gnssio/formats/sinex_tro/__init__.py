@@ -1,13 +1,15 @@
 """SINEX_TRO zenith and slant solutions with per-field scales and unparsed block retention."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
+from pathlib import Path
 from typing import TextIO
 
 from ...core.base import TextReader
 from ...core.exceptions import ParseError
 from ...models.time import Epoch
+from ..preserved import write_preserved
 from ..sinex.base import Block, Header, epoch, frame, header, number, system_of
 
 
@@ -47,6 +49,7 @@ class SinexTro:
     records: tuple[TropRecord, ...]
     blocks: tuple[Block, ...]
     slant_records: tuple[TropRecord, ...]
+    source_lines: tuple[str, ...] = field(default=(), compare=False, repr=False)
 
 
 def _width_fields(body: str, widths: tuple[int, ...]) -> list[str]:
@@ -68,7 +71,10 @@ class SinexTroReader(TextReader):
     @classmethod
     def parse(cls, stream: TextIO, **options) -> SinexTro:
         """Parse declared field widths and scales, preserving missing numeric fields as None."""
-        version, raw, blocks = frame(stream, "TRO", lambda v: v in ("1.00", "2.00"))
+        source: list[str] = []
+        version, raw, blocks = frame(
+            stream, "TRO", lambda v: v in ("1.00", "2.00"), source_lines=source
+        )
         description = tuple(
             (line[1:31].strip(), line[31:].strip())
             for block in blocks
@@ -148,5 +154,15 @@ class SinexTroReader(TextReader):
                 except ParseError as exc:
                     raise ParseError(f"{block.name} line {line_no}: {exc}") from exc
         return SinexTro(
-            version, header(raw, system), description, tuple(zenith_rows), blocks, tuple(slant_rows)
+            version, header(raw, system), description, tuple(zenith_rows), blocks, tuple(slant_rows),
+            tuple(source),
         )
+
+
+class SinexTroWriter:
+    """Export an unmodified legacy or 2.00 SINEX_TRO product."""
+
+    @staticmethod
+    def write(data: SinexTro, destination: str | Path | TextIO) -> None:
+        """Preserve original solution rows, declared native scales, and unknown blocks."""
+        write_preserved(data, destination, SinexTro, SinexTroReader, comment="* {stamp}", index=1)
