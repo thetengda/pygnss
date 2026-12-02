@@ -41,7 +41,15 @@ def _validity(epoch):
     ) + _decimal(epoch.second, 13, 7)
 
 
-def _metadata(original, fields):
+def _metadata(original, fields, *, canonical=False):
+    if canonical:
+        for label, payload in fields.items():
+            if payload is not None:
+                yield _record(label, payload)
+        for label, payload in original:
+            if label not in fields:
+                yield _record(label, payload)
+        return
     emitted = set()
     for label, payload in original:
         if label in fields:
@@ -134,13 +142,13 @@ def _calibration(cal, original, identity, legacy):
             if legacy
             else {"TYPE / # OF FREQS": f"{cal.kind:10}{count:6d}"}
         ),
-        "METH / BY / # / DATE": method,
-        "DAZI": _decimal(cal.azimuth_step_deg, 8, 1),
-        "ZEN1 / ZEN2 / DZEN": "  " + "".join(_decimal(v, 6, 1) for v in cal.zenith_grid_deg),
+        "METH / BY / # / DATE": method if method is not None or legacy else "",
         "VALID FROM": _validity(cal.valid_from) if cal.valid_from else None,
         "VALID UNTIL": _validity(cal.valid_until) if cal.valid_until else None,
+        "DAZI": "  " + _decimal(cal.azimuth_step_deg, 6, 1),
+        "ZEN1 / ZEN2 / DZEN": "  " + "".join(_decimal(v, 6, 1) for v in cal.zenith_grid_deg),
     }
-    yield from _metadata(original, fields)
+    yield from _metadata(original, fields, canonical=not legacy)
     for pattern in cal.patterns:
         yield from _pattern(pattern, cal, legacy)
     if not legacy:
@@ -167,21 +175,27 @@ def _antenna(antenna, legacy):
     else:
         if not antenna.calibrations:
             raise ParseError("ANTEX 2.0 antenna needs a calibration")
+        if antenna.prn is not None or antenna.cospar is not None:
+            raise ParseError("ANTEX 2.0 cannot represent PRN or COSPAR in an antenna identity")
         if antenna.is_satellite:
+            if antenna.serial is not None or not antenna.svn:
+                raise ParseError("ANTEX 2.0 satellite requires an SVN and has no serial field")
             if antenna.origin not in {"COM", "ARP"}:
                 raise ParseError("ANTEX 2.0 satellite requires COM or ARP origin")
             identity = {
-                "TYPE / SVN": _label(antenna.name, 40) + _label(antenna.svn, 4),
+                "TYPE / SVN": _label(antenna.name, 20) + " " * 20 + _label(antenna.svn, 4),
                 "ORIGIN": antenna.origin,
                 "TYPE / SN": None,
             }
         else:
+            if antenna.svn is not None or antenna.origin is not None:
+                raise ParseError("ANTEX 2.0 receiver has no SVN or origin field")
             identity = {
                 "TYPE / SN": _label(antenna.name, 20) + _label(antenna.serial, 20),
                 "TYPE / SVN": None,
                 "ORIGIN": None,
             }
-        yield from _metadata(antenna.records, identity)
+        yield from _metadata(antenna.records, identity, canonical=True)
         for cal in antenna.calibrations:
             yield from _calibration(cal, cal.records, {}, False)
     yield _record("END OF ANTENNA")

@@ -10,14 +10,22 @@ from typing import TextIO
 from .exceptions import ParseError, UnsupportedFormatError
 
 
-def write_text(destination: str | Path | TextIO, emit: Callable[[TextIO], None]) -> None:
-    """Borrow text streams or atomically replace plain/gzip UTF-8 destinations."""
+def write_text(
+    destination: str | Path | TextIO,
+    emit: Callable[[TextIO], None],
+    *,
+    encoding: str = "utf-8",
+    errors: str = "strict",
+    suffix_depth: int = 2,
+    suffix_error: str = "product writer supports only plain text or gzip",
+) -> None:
+    """Borrow text streams or atomically replace a plain or gzip path."""
     if hasattr(destination, "write"):
         emit(destination)  # type: ignore[arg-type]
         return
     path = Path(destination)
-    if {ext.lower() for ext in path.suffixes[-2:]} & {".z", ".zip", ".bz2", ".xz"}:
-        raise UnsupportedFormatError("product writer supports only plain text or gzip")
+    if {ext.lower() for ext in path.suffixes[-suffix_depth:]} & {".z", ".zip", ".bz2", ".xz"}:
+        raise UnsupportedFormatError(suffix_error)
     with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
         staged = Path(temp.name)
     try:
@@ -25,11 +33,11 @@ def write_text(destination: str | Path | TextIO, emit: Callable[[TextIO], None])
             with (
                 staged.open("wb") as raw,
                 gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as compressed,
-                TextIOWrapper(compressed, encoding="utf-8", newline="\n") as stream,
+                TextIOWrapper(compressed, encoding=encoding, errors=errors, newline="\n") as stream,
             ):
                 emit(stream)
         else:
-            with staged.open("w", encoding="utf-8", newline="\n") as stream:
+            with staged.open("w", encoding=encoding, errors=errors, newline="\n") as stream:
                 emit(stream)
         staged.replace(path)
     finally:

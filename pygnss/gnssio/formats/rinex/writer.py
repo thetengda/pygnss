@@ -75,11 +75,11 @@ def _navigation_lines(record: NavigationRecord, header: RinexHeader) -> tuple[st
                   f"{int(epoch.second):02d}")
     if kind == "STO":
         if len(record.sto_labels) != 3 or record.clock_fields or any(
-            len(value) > 19 or not value.isascii() or any(ord(c) < 32 for c in value)
+            len(value) > 18 or not value.isascii() or any(ord(c) < 32 for c in value)
             for value in record.sto_labels
         ):
             raise ParseError("RINEX NAV STO requires three structured text fields")
-        first = prefix + "".join(f"{value:<19}" for value in record.sto_labels)
+        first = prefix + "".join(f" {value:<18}" for value in record.sto_labels)
     else:
         if len(record.clock_fields) != 3 or record.sto_labels:
             raise ParseError("RINEX NAV first row requires a fixed grid of three fields")
@@ -98,7 +98,17 @@ def _navigation_lines(record: NavigationRecord, header: RinexHeader) -> tuple[st
             for token in marker if token is not None
         ):
             raise ParseError("RINEX NAV invalid message identifier")
-        rows = (" ".join(token for token in marker if token is not None), *rows)
+        if (
+            len(source) not in (1, 3)
+            or (len(source) == 3 and not source[1:].isdigit())
+            or len(record.message_type) > 4
+            or (record.subtype is not None and len(record.subtype) > 4)
+        ):
+            raise ParseError("RINEX NAV marker fields exceed their fixed columns")
+        tag = f"> {kind} {source:<3} {record.message_type:<4}"
+        if record.subtype is not None:
+            tag += f" {record.subtype:<4}"
+        rows = (tag.rstrip(), *rows)
     if tuple(iter_navigation(Lines(iter(rows)), header)) != (record,):
         raise ParseError("RINEX NAV serialized record disagrees with its structured fields")
     return rows

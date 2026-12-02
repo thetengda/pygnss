@@ -14,7 +14,10 @@ from .reader import _BIAS_LABELS, _MAP_KINDS, IonexBias, IonexData, read_header
 
 
 def _record(label: str, value: str = "") -> str:
-    if len(value) > 60 or len(label) > 20 or not (label + value).isascii():
+    if (
+        len(value) > 60 or len(label) > 20 or not (label + value).isascii()
+        or any(char in label or char in value for char in "\r\n\0")
+    ):
         raise ParseError("IONEX header/body metadata does not fit its source record")
     return f"{value:60}{label}"
 

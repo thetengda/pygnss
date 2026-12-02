@@ -44,7 +44,13 @@ class ErpWriter:
             if item.mjd != values[0] or item.mjd <= previous:
                 raise ParseError("ERP MJD is inconsistent or not strictly increasing")
             previous = item.mjd
-            rows.append(" ".join(format(v, "f") for v in values))
+            mjd = f"{item.mjd:.2f}"
+            if Decimal(mjd) != item.mjd:
+                raise ParseError("ERP MJD must be exact at 0.01-day resolution")
+            for label, value in zip(item.columns, values):
+                if label.casefold() in {"nr", "nf", "nt"} and (value < 0 or value != int(value)):
+                    raise ParseError(f"ERP {label} must be a nonnegative integer")
+            rows.append(" ".join((mjd, *(format(v, "f") for v in values[1:]))))
 
         stamp = f"# Written by {writer_software()}"
         source_header = header.raw_lines

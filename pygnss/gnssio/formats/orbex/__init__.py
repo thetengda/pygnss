@@ -1,7 +1,9 @@
 """Reader for ORBEX 0.09 orbit, clock and attitude products."""
 
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from pathlib import Path
 from typing import TextIO
 
@@ -261,7 +263,18 @@ def _orbex_number(value: Decimal) -> str:
 
 def _orbex_body(data):
     previous = None
+    previous_time = None
     times = []
+    cadence = data.header.description.get("EPOCH_INTERVAL")
+    interval = None
+    if cadence is not None and cadence.strip() != "IRREGULAR":
+        try:
+            numeric = Decimal(cadence.strip())
+            if not numeric.is_finite() or numeric <= 0:
+                raise ValueError("interval must be positive")
+            interval = Fraction(numeric)
+        except (InvalidOperation, ValueError) as exc:
+            raise ParseError("ORBEX invalid EPOCH_INTERVAL declaration") from exc
     for block in data.epochs:
         epoch = block.epoch
         key = (epoch.year, epoch.month, epoch.day, epoch.hour, epoch.minute, epoch.second)
@@ -271,6 +284,12 @@ def _orbex_body(data):
             or Decimal(seconds) != epoch.second or (previous is not None and key <= previous)
         ):
             raise ParseError("ORBEX epoch is not ordered, exact or in the header time scale")
+        if interval is not None:
+            day = date(epoch.year, epoch.month, epoch.day).toordinal()
+            now = day * 86400 + epoch.hour * 3600 + epoch.minute * 60 + Fraction(epoch.second)
+            if previous_time is not None and now - previous_time != interval:
+                raise ParseError("ORBEX epoch spacing disagrees with EPOCH_INTERVAL")
+            previous_time = now
         times.append(key)
         previous = key
         keys = {(r.type, r.satellite) for r in block.records}

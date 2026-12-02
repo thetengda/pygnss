@@ -1,16 +1,15 @@
 """Write Bias-SINEX 1.00 without changing the source bias reference."""
 
-import gzip
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
-from io import StringIO, TextIOWrapper
+from io import StringIO
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING, TextIO
 
 from ...core.exceptions import ParseError, UnsupportedFormatError
 from ...core.provenance import writer_software
+from ...core.text_output import write_text
 from ..sinex.base import system_of
 
 if TYPE_CHECKING:
@@ -133,37 +132,18 @@ class BiasSinexWriter:
     @classmethod
     def write(cls, data: "BiasSinex", destination: str | Path | TextIO) -> None:
         """Atomically write a plain or gzip file, or use a caller-owned text stream."""
-        if hasattr(destination, "write"):
-            cls.serialize(data, destination)  # type: ignore[arg-type]
-            return
-        path = Path(destination)
-        if any(suffix.lower() in {".z", ".zip", ".bz2", ".xz"} for suffix in path.suffixes[-2:]):
-            raise UnsupportedFormatError("Bias-SINEX writer only produces plain text or gzip")
-        with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
-            staged = Path(temp.name)
-        try:
-            if path.suffix.lower() == ".gz":
-                with (
-                    staged.open("wb") as output,
-                    gzip.GzipFile(filename="", fileobj=output, mode="wb") as encoded,
-                    TextIOWrapper(
-                        encoded, encoding="utf-8", errors="surrogateescape", newline="\n"
-                    ) as stream,
-                ):
-                    cls.serialize(data, stream)
-            else:
-                with staged.open(
-                    "w", encoding="utf-8", errors="surrogateescape", newline="\n"
-                ) as stream:
-                    cls.serialize(data, stream)
-            staged.replace(path)
-        finally:
-            staged.unlink(missing_ok=True)
+        write_text(
+            destination,
+            lambda stream: cls.serialize(data, stream),
+            encoding="utf-8",
+            errors="surrogateescape",
+            suffix_error="Bias-SINEX writer only produces plain text or gzip",
+        )
 
     @staticmethod
     def serialize(data: "BiasSinex", stream: TextIO) -> None:
         """Serialize solution rows from the model, preserving opaque metadata."""
-        from . import BiasSinex, BiasSinexReader
+        from . import BiasSinex, BiasSinexReader, _description
 
         if not isinstance(data, BiasSinex):
             raise ParseError("Bias-SINEX writer requires a BiasSinex product")
@@ -179,7 +159,10 @@ class BiasSinexWriter:
                 or data.blocks != source.blocks or len(data.biases) != len(source.biases)
             ):
                 raise ParseError("Bias-SINEX writer requires unchanged source metadata and row count")
-        system = system_of(dict(data.description).get("TIME_SYSTEM", ""))
+        description = _description(data.blocks)
+        if data.description != description:
+            raise ParseError("Bias-SINEX description differs from the output block")
+        system = system_of(dict(description).get("TIME_SYSTEM", ""))
         rows = _header_and_blocks(data, source, system)
         if any("\n" in row or "\r" in row for row in rows):
             raise ParseError("Bias-SINEX rows must not contain embedded newlines")

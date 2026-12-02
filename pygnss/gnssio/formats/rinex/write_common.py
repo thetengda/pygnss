@@ -1,17 +1,15 @@
 """Shared validation, provenance and atomic output for RINEX writers."""
 
-import gzip
 import re
 from collections.abc import Callable
 from dataclasses import replace
 from decimal import Decimal, InvalidOperation
-from io import TextIOWrapper
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import TextIO
 
 from ...core.exceptions import ParseError, UnsupportedFormatError
 from ...core.provenance import writer_software
+from ...core.text_output import write_text
 from .base import HeaderRecord, Lines, RinexHeader, header_record, read_header
 
 
@@ -60,31 +58,9 @@ def write_destination(
     destination: str | Path | TextIO, serialize: Callable[[TextIO], None]
 ) -> None:
     """Atomically write plain ASCII or gzip paths, or borrow a caller-owned stream."""
-    if hasattr(destination, "write"):
-        serialize(destination)  # type: ignore[arg-type]
-        return
-    path = Path(destination)
-    suffixes = [suffix.lower() for suffix in path.suffixes]
-    if set(suffixes[-2:]) & {".z", ".zip", ".bz2", ".xz", ".crx"} or any(
-        re.fullmatch(r"\.[0-9]{2}d", suffix) for suffix in suffixes[-2:]
-    ):
-        raise UnsupportedFormatError(
-            "RINEX writer only produces plain or gzip RINEX; use compress_crinex for CRINEX"
-        )
-    with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
-        staged = Path(temp.name)
-    try:
-        if path.suffix.lower() == ".gz":
-            # Omit a random temporary filename from the gzip header.
-            with (
-                staged.open("wb") as output,
-                gzip.GzipFile(filename="", fileobj=output, mode="wb") as compressed,
-                TextIOWrapper(compressed, encoding="ascii", newline="\n") as stream,
-            ):
-                serialize(stream)
-        else:
-            with staged.open("w", encoding="ascii", newline="\n") as stream:
-                serialize(stream)
-        staged.replace(path)
-    finally:
-        staged.unlink(missing_ok=True)
+    message = "RINEX writer only produces plain or gzip RINEX; use compress_crinex for CRINEX"
+    if not hasattr(destination, "write"):
+        suffixes = Path(destination).suffixes[-2:]
+        if any(s.lower() == ".crx" or re.fullmatch(r"\.[0-9]{2}d", s.lower()) for s in suffixes):
+            raise UnsupportedFormatError(message)
+    write_text(destination, serialize, encoding="ascii", suffix_error=message)

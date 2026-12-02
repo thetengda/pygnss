@@ -115,7 +115,8 @@ Bias-SINEX 1.00 generates solution rows from typed identifiers, validity epochs,
 native bias values, standard deviations and slopes. Opaque extensions, blocks and
 legacy comment bytes can be retained. With a source file, its row identities, units
 and validity must not change; numeric edits must fit exactly and supply a standard
-deviation. A slope standard deviation requires a slope for edited source rows.
+deviation. A slope standard deviation requires a slope for edited source rows. The typed
+description must agree with the emitted description block, even without source text.
 Unedited legacy blank uncertainties remain blank. WUM's end-of-day GPS spelling
 is normalized to the next day's midnight without changing the epoch. Output uses LF.
 
@@ -136,7 +137,8 @@ gnssio.write(gnssio.read("original.obx.gz"), "copy.obx.gz")
 
 - **ERP v2:** numerical edits use native-unit `Decimal` values. Column order and
   UT1 reference come from the source header. Only trailing optional fields may
-  be omitted; MJD must match the first column and increase strictly.
+  be omitted; MJD must match the first column, increase strictly and be exact to
+  0.01 day. Receiver and satellite counts must be nonnegative integers.
   Whitespace between values and inter-record comments are not retained.
 - **IONEX 1.0:** edits use native integer grid cells in complete TEC/RMS/HEIGHT
   maps. Preserve the source header and grid; missing cells remain 9999. Header
@@ -149,7 +151,8 @@ gnssio.write(gnssio.read("original.obx.gz"), "copy.obx.gz")
   units. Unmodeled blocks, including ancillary site/covariance data, stay opaque.
   Use `format="sinex-tro"` when the filename ends in `.SNX`.
 - **ORBEX:** generate epoch, attitude, orbit and clock records from precise typed
-  fields. Declared epoch bounds must still match the data.
+  fields. Declared epoch bounds and any numeric epoch interval must match the data;
+  use an `IRREGULAR` declaration for nonuniform intervals.
 
 The writers do not synthesize headers or convert versions. Plain/gzip paths are
 replaced only on success. An unnamed text stream requires an explicit format,

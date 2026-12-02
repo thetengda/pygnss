@@ -51,6 +51,15 @@ class BiasSinex:
         return self.biases
 
 
+def _description(blocks: tuple[Block, ...]) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (line[1:41].strip(), line[41:].strip())
+        for block in blocks
+        if block.name == "BIAS/DESCRIPTION"
+        for _, line in block.records()
+    )
+
+
 class BiasSinexReader(TextReader):
     """Read Bias-SINEX 1.00 without converting native bias or slope units."""
 
@@ -66,12 +75,7 @@ class BiasSinexReader(TextReader):
         )
         if not raw.isascii():
             raise ParseError("Bias-SINEX file header must be ASCII")
-        desc = tuple(
-            (line[1:41].strip(), line[41:].strip())
-            for block in blocks
-            if block.name == "BIAS/DESCRIPTION"
-            for _, line in block.records()
-        )
+        desc = _description(blocks)
         system = system_of(dict(desc).get("TIME_SYSTEM", ""))
         rows = []
         for block in blocks:

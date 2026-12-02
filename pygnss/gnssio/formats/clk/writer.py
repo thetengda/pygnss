@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import gzip
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import TextIO
 
-from ...core.exceptions import ParseError, UnsupportedFormatError
+from ...core.exceptions import ParseError
 from ...core.provenance import writer_software
+from ...core.text_output import write_text
 from .reader import _DATA_TYPES, ClockData, ClockReader, ClockRecord, _time_system
 
 
@@ -70,22 +69,13 @@ class ClockWriter:
     @classmethod
     def write(cls, data: ClockData, destination: str | Path | TextIO) -> None:
         """Write an ASCII or gzip path atomically, or write to an open text stream."""
-        if hasattr(destination, "write"):
-            cls.serialize(data, destination)  # type: ignore[arg-type]
-            return
-        path = Path(destination)
-        suffix = path.suffix.lower()
-        if suffix in {".z", ".zip", ".bz2", ".xz"}:
-            raise UnsupportedFormatError("CLK writer supports only plain text or gzip")
-        with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
-            staged = Path(temp.name)
-        try:
-            opener = gzip.open if suffix == ".gz" else open
-            with opener(staged, "wt", encoding="ascii", newline="\n") as stream:
-                cls.serialize(data, stream)
-            staged.replace(path)
-        finally:
-            staged.unlink(missing_ok=True)
+        write_text(
+            destination,
+            lambda stream: cls.serialize(data, stream),
+            encoding="ascii",
+            suffix_depth=1,
+            suffix_error="CLK writer supports only plain text or gzip",
+        )
 
     @staticmethod
     def serialize(data: ClockData, stream: TextIO) -> None:
