@@ -14,7 +14,11 @@ xml = ["lxml>=5,<7"]
 rtcm = ["pyrtcm>=1.1.9,<2"]
 
 [dependency-groups]
-dev = ["pytest>=8,<10", "ruff>=0.12,<1"]
+dev = [
+    "pytest>=8,<10",
+    "pytest-xdist>=3.8,<4",
+    "ruff>=0.12,<1",
+]
 
 [build-system]
 requires = ["hatchling>=1.27"]
@@ -28,6 +32,8 @@ exclude = ["/tests/data/archives"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-n 4"
+required_plugins = ["pytest-xdist"]
 
 [tool.ruff]
 line-length = 100

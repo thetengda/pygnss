@@ -9,5 +9,7 @@ uv run pytest
 uv build
 ```
 
+Pytest uses four workers by default. Run `uv run pytest -n 0` for a serial run.
+
 See [gnssio documentation](docs/gnssio/index.md) and its coverage matrix for supported
 versions and limits. No positioning solver is included.

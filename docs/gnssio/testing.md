@@ -7,6 +7,10 @@ uv run pytest -q -rs
 uv build
 ```
 
+The development environment includes pytest-xdist. Pytest defaults to four workers
+for this repository; pass `-n 0` for serial debugging or `-n auto` to let pytest-xdist
+choose the worker count.
+
 The default suite runs locally without downloading samples. Fetch the
 [real-data catalog](../../tests/data/README.md) into `tests/data/archives` and run
 `uv run pytest --real-data -q -rs` for strict coverage, including all five Wuhan
