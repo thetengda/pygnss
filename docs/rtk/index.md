@@ -69,8 +69,8 @@ valid. The first code WLS solution initializes XYZ and covariance.
   lock, epoch reset, GPST gaps above 45 s or a median-centered SD phase jump
   above 0.12 m start a new arc. The jump test needs four continuously tracked
   links and assumes a majority are clean; it is not an integrity guarantee.
-  A receiver power failure or L1C loss of lock carried by an unmatched
-  observation epoch is honored at the next matched epoch.
+  A receiver power failure, L1C loss of lock or L1C half-cycle flag in
+  an unmatched observation epoch is honored at the next matched epoch.
 - When the reference changes, the retained ambiguity differences and their
   covariance (including cross terms with XYZ) move to the new basis. A new
   real-valued bias has a diffuse prior; no integer value is imposed.
@@ -90,3 +90,60 @@ used only for evaluation.
 
 See the [Zimmerwald experiment record](zimmerwald-2025-001.md) for the
 reproduction commands and results.
+
+## GPS L1 static integer fixing
+
+```python
+from pygnss.rtk import FixConfig, run_static_fixed
+
+for result in run_static_fixed(
+    "rover.rnx", "base.rnx", "broadcast.nav",
+    base_ecef=(4331297.348, 567555.639, 4633133.728),
+    fix=FixConfig(partial=True),  # omit this argument to require a full fix
+):
+    print(result.solution.status, result.solution.ecef_m, result.ar_status, result.ratio)
+```
+
+The same static float estimator runs underneath. For the current DD basis,
+convert the bias posterior from meters into cycles:
+`a = b / λ`, `Q = P_bb / λ²`, with `λ = c / 1575420000 Hz`.
+Bounded integer least squares ranks the two distinct vectors by
+`(z − a)ᵀ Q⁻¹ (z − a)`, retaining correlations. This uses Cholesky-based
+sphere enumeration, not independent rounding or decorrelated LAMBDA.
+An exhausted search fails closed.
+
+Defaults (`FixConfig`): at least five phase satellites, each arc observed in
+three consecutive phase updates, every DD ambiguity sigma ≤ 0.25 cycles,
+second/best **squared-cost** ratio ≥ 3, and all fixed phase DD postfit
+residuals ≤ 4 times their modeled marginal measurement sigma. The last
+check reuses the observations and is not an integrity test.
+
+For accepted integers, condition the position on `b_z = λz`:
+`X_z = X + P_xb P_bb⁻¹(b_z − b)`,
+`P_z = P_xx − P_xb P_bb⁻¹P_bx`. The fixed estimate is output-only: no fixed
+state or covariance is fed back. The next epoch still starts from the
+float history. Rejected epochs return the unchanged float, code-only or
+prediction output; `result.float_solution` is always available. Accepted
+integer cycles are relative to integer_reference_satellite. This is for
+short, static GPS L1 baselines only.
+
+### Partial ambiguity resolution (opt-in)
+
+In partial mode, observations from new or imprecise arcs still contribute
+to the unmodified float solution. Only mature arcs enter integer fixing.
+Select the mature reference with the largest number of DDs passing the
+same 0.25-cycle sigma gate, preferring the float reference on ties.
+Require at least five eligible satellites including that reference.
+Candidate selection does not inspect integer-search outcomes. Run only
+one ratio test, with no retry on smaller subsets.
+
+With sparse rows H representing selected target-minus-reference
+differences, search a = Hx / λ with covariance Q = HPHᵀ / λ², rather than
+dropping rows from the observations. Condition the full state with
+K = PHᵀ(HPHᵀ)⁻¹ and x_fixed = x + K(λz − Hx).
+Unconstrained ambiguities remain real-valued. Validate phase residuals
+for all phase observations in the original float-reference basis.
+Outputs distinguish partial_fixed and fixed. The two references can
+differ: solution.reference_satellite describes the residual basis, while
+integer_reference_satellite describes integer_ambiguities. No integer is
+fed back into the forward filter.

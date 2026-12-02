@@ -6,7 +6,7 @@ from statistics import mean
 import pytest
 
 from pygnss.gnssio import Epoch, TimeSystem
-from pygnss.rtk import run_rinex, run_static_float
+from pygnss.rtk import FixConfig, run_rinex, run_static_fixed, run_static_float
 
 # Antenna reference points in CHTRF/ETRF93, published by swisstopo:
 # https://pnac.swisstopo.admin.ch/pages/en/zimm.html
@@ -98,3 +98,48 @@ def test_zimmerwald_gps_l1_static_float(archived):
     residuals = [row.residual_m for result in results for row in result.phase_residuals]
     assert len(residuals) >= len(results) * 3
     assert sqrt(mean(value * value for value in residuals)) < 0.008
+
+
+def test_zimmerwald_gps_l1_static_fixed(archived):
+    """Check availability, startup and same-epoch position accuracy against a survey."""
+    rover = archived("rtk-zimmerwald/ZIM200CHE_R_20250010000_01D_30S_MO.crx.gz")
+    base = archived("rtk-zimmerwald/ZIMM00CHE_R_20250010000_01D_30S_GO.crx.gz")
+    nav = archived("rtk-zimmerwald/BRDC00IGS_R_20250010000_01D_MN.rnx.gz")
+    pytest.importorskip("hatanaka")
+    results = run_static_fixed(rover, base, nav, base_ecef=BASE)
+    assert len(results) == 2880
+    fixed = [r for r in results if r.solution.status == "fixed"]
+    assert len(fixed) / len(results) > 0.90
+    assert fixed[0].solution.epoch == Epoch(2025, 1, 1, 0, 21, 0, TimeSystem.GPS)
+    assert all(r.solution == r.float_solution for r in results if r.ar_status != "accepted")
+    assert any(r.ar_status == "arc_age" and r.solution.new_arcs for r in results[43:])
+    errors = [sum(v * v for v in _enu(r.solution.ecef_m)) for r in fixed]
+    control = [sum(v * v for v in _enu(r.float_solution.ecef_m)) for r in fixed]
+    assert mean(errors) < mean(control)
+    assert sqrt(max(errors)) < 0.012
+
+
+def test_zimmerwald_gps_l1_static_partial_fix(archived):
+    """Check PAR recovers missed epochs without changing full fixes or float states."""
+    rover = archived("rtk-zimmerwald/ZIM200CHE_R_20250010000_01D_30S_MO.crx.gz")
+    base = archived("rtk-zimmerwald/ZIMM00CHE_R_20250010000_01D_30S_GO.crx.gz")
+    nav = archived("rtk-zimmerwald/BRDC00IGS_R_20250010000_01D_MN.rnx.gz")
+    pytest.importorskip("hatanaka")
+    full = run_static_fixed(rover, base, nav, base_ecef=BASE)
+    par = run_static_fixed(rover, base, nav, base_ecef=BASE, fix=FixConfig(partial=True))
+    assert len(full) == len(par) == 2880
+    assert [r.float_solution for r in full] == [r.float_solution for r in par]
+    recovered = []
+    for f, p in zip(full, par, strict=True):
+        if f.solution.status == "fixed":
+            assert p == f
+        if p.solution.status == "partial_fixed":
+            assert f.solution.status == "float"
+            assert 4 <= len(p.integer_ambiguities) < len(p.solution.phase_satellites) - 1
+            recovered.append((f, p))
+    assert recovered[0][1].solution.epoch == Epoch(2025, 1, 1, 0, 14, 0, TimeSystem.GPS)
+    assert sum(f.ar_status == "arc_age" for f, p in recovered) >= 140
+    fixed_errors = [sum(v * v for v in _enu(p.solution.ecef_m)) for f, p in recovered]
+    float_errors = [sum(v * v for v in _enu(f.solution.ecef_m)) for f, p in recovered]
+    assert mean(fixed_errors) < mean(float_errors)
+    assert sqrt(max(fixed_errors)) < 0.025

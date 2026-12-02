@@ -3,7 +3,7 @@ from math import cos, dist, sin, sqrt
 import pytest
 
 from pygnss.gnssio import Epoch, TimeSystem
-from pygnss.rtk import run_rinex, run_static_float
+from pygnss.rtk import CodeConfig, FixConfig, run_rinex, run_static_fixed, run_static_float
 from pygnss.rtk.engine import CodeLink, solve_code_epoch
 
 BASE = (6378137.0, 0.0, 0.0)
@@ -157,7 +157,7 @@ def _rinex_pair(
                 code = _circular_codes(position, argument, node, inc, i * 1e-6)
                 obs += f"G{i:02}{code:14.3f}  "
                 if with_phase:
-                    lli = int(this_event == "lli" and i == 1)
+                    lli = {"lli": 1, "half_cycle": 2}.get(this_event, 0) if i == 1 else 0
                     obs += f"{code * 1575420000.0 / 299792458.0 + i:14.3f}{lli} "
                 obs += "\n"
         path = tmp_path / f"{name}.obs"
@@ -175,7 +175,7 @@ def test_rinex_positioning_pairs_only_exact_gpst_epochs(tmp_path):
 
 
 @pytest.mark.parametrize("station", ["rover", "base"])
-@pytest.mark.parametrize("event", ["power", "lli"])
+@pytest.mark.parametrize("event", ["power", "lli", "half_cycle"])
 def test_static_float_keeps_arc_breaks_from_unpaired_observations(tmp_path, station, event):
     paths = _rinex_pair(
         tmp_path,
@@ -198,3 +198,34 @@ def test_nearest_unhealthy_ephemeris_does_not_fall_back_to_older_healthy_record(
     (solution,) = run_rinex(*_rinex_pair(tmp_path, unhealthy=True), base_ecef=BASE)
     assert solution.status == "insufficient_satellites"
     assert solution.satellites == ("G02", "G03", "G04")
+
+
+@pytest.mark.parametrize("station", ["rover", "base"])
+@pytest.mark.parametrize("partial", [False, True])
+def test_unpaired_half_cycle_restarts_arc_before_integer_fix(tmp_path, station, partial):
+    common = (0, 5, 8, 20, 30, 40)
+    unpaired = (0, 5, 8, 10, 20, 30, 40)
+    paths = _rinex_pair(
+        tmp_path,
+        rover_seconds=unpaired if station == "rover" else common,
+        base_seconds=unpaired if station == "base" else common,
+        event=(station, "half_cycle"),
+        with_phase=True,
+    )
+    results = run_static_fixed(
+        *paths,
+        base_ecef=BASE,
+        config=CodeConfig(min_elevation_deg=0.1, zenith_sigma_m=0.001),
+        fix=FixConfig(partial=partial),
+    )
+    assert [r.solution.epoch.second for r in results] == list(common)
+    assert [r.solution.status for r in results] == [
+        "float",
+        "float",
+        "fixed",
+        "float",
+        "float",
+        "fixed",
+    ]
+    assert dict(results[3].float_solution.new_arcs) == {"G01": "lli"}
+    assert results[3].ar_status == results[4].ar_status == "arc_age"

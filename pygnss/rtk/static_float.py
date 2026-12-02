@@ -24,7 +24,7 @@ class PhaseLink:
 
 @dataclass(frozen=True, slots=True)
 class FloatSolution:
-    """One forward epoch, including phase reference, new arcs and postfit DD residuals."""
+    """Forward estimate with phase reference, new arcs, and postfit DD residuals."""
 
     epoch: Epoch
     status: str
@@ -124,7 +124,7 @@ class StaticFloat:
             self.p = [row[:3] for row in self.p[:3]]
             self.ref, self.ids = None, ()
             return None
-        old_idx = {arc: i for i, arc in enumerate(self.ids, 3)}
+        old_idx = self._arc_columns()
         old_idx[self.ref] = None
         candidates = [sat for sat in usable if self.arc[sat][0] in old_idx]
         ref_sat = min(
@@ -159,16 +159,27 @@ class StaticFloat:
         self.ref, self.ids = ref_arc, ids
         return ref_sat
 
-    def _batch(self, links, ref, *, carrier):
+    def _arc_columns(self):
+        """Map active non-reference arc IDs to their state columns."""
+        return {arc: i for i, arc in enumerate(self.ids, 3)}
+
+    def ambiguity_columns(self) -> dict[str, int]:
+        """Map satellites to current ambiguity columns; omit the float reference."""
+        columns = self._arc_columns()
+        return {sat: columns[arc] for sat, (arc, _, _) in self.arc.items() if arc in columns}
+
+    def _batch(self, links, ref, *, carrier, state=None):
         """Form observed-minus-modeled DD and full reference-induced covariance.
 
         y_i = SD_i - SD_ref. h_i = g_i - g_ref (+ b_i for phase).
         H_i = [grad(g_i)-grad(g_ref), unit_i for phase or zeros for code].
         R_ij = var(SD_ref) + delta_ij*var(SD_i). Each result is in meters;
         DD covariance R is in m^2. Code and phase blocks are independent.
+        Evaluate h at the supplied state, or at the current float state.
         """
-        position = self.x[:3]
-        index = {arc: i for i, arc in enumerate(self.ids, 3)}
+        state = self.x if state is None else state
+        position = state[:3]
+        index = self.ambiguity_columns() if carrier else {}
         ref_g, ref_grad = self._sd(position, links[ref])
         ref_link = links[ref]
         if carrier:
@@ -185,8 +196,8 @@ class StaticFloat:
             model = g - ref_g
             jac = [a - b for a, b in zip(grad, ref_grad, strict=True)] + [0.0] * len(self.ids)
             if carrier:
-                i = index[self.arc[sat][0]]
-                model += self.x[i]
+                i = index[sat]
+                model += state[i]
                 jac[i] = 1.0
                 sd = link.phase_sd_m
                 var = link.phase_sd_variance_m2

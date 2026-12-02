@@ -4,13 +4,12 @@ from dataclasses import dataclass
 from math import isfinite, radians, sin
 
 from pygnss import gnssio
-from pygnss.frontend.gps import C, GpsLnav, gps_seconds
+from pygnss.frontend.gps import GPS_L1_WAVELENGTH_M, C, GpsLnav, gps_seconds
 from pygnss.gnssio.formats.rinex import RinexData
 
 from .engine import CodeLink, CodeSolution, Ecef, elevation_deg, solve_code_epoch
+from .static_fixed import DEFAULT_FIX, FixConfig, StaticFixed, StaticFixSolution
 from .static_float import FloatSolution, PhaseLink, StaticFloat
-
-_L1_WAVELENGTH_M = C / 1575420000.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,10 +120,40 @@ def run_static_float(
     phase and code measurement variances are independent model inputs.
     Use RINEX 3/4 and supply base antenna-reference ECEF in meters.
     """
+    solver = StaticFloat(base_ecef, max_gap_s=max_gap_s, slip_threshold_m=slip_threshold_m)
+    return _run_static(solver, rover_obs, base_obs, nav, initial_ecef, config, phase_zenith_sigma_m)
+
+
+def run_static_fixed(
+    rover_obs,
+    base_obs,
+    nav,
+    *,
+    base_ecef: Ecef,
+    initial_ecef: Ecef | None = None,
+    config: CodeConfig = CodeConfig(),
+    phase_zenith_sigma_m: float = 0.005,
+    max_gap_s: float = 45.0,
+    slip_threshold_m: float = 0.12,
+    fix: FixConfig = DEFAULT_FIX,
+) -> tuple[StaticFixSolution, ...]:
+    """Solve a short static GPS L1 baseline with optional per-epoch integer output.
+
+    Inputs and arc handling match run_static_float. The reported solution
+    falls back to the current unmodified float result when validation fails.
+    A separate float_solution is always available for matched comparisons.
+    Full fixing is the default; FixConfig(partial=True) can fix a subset.
+    No fix-and-hold or inter-epoch integer constraints are applied.
+    """
+    solver = StaticFixed(base_ecef, fix=fix, max_gap_s=max_gap_s, slip_threshold_m=slip_threshold_m)
+    return _run_static(solver, rover_obs, base_obs, nav, initial_ecef, config, phase_zenith_sigma_m)
+
+
+def _run_static(solver, rover_obs, base_obs, nav, initial_ecef, config, phase_zenith_sigma_m):
     if not isfinite(phase_zenith_sigma_m) or phase_zenith_sigma_m <= 0:
         raise ValueError("phase zenith sigma must be finite and positive")
+    base_ecef = solver.base
     position = base_ecef if initial_ecef is None else initial_ecef
-    solver = StaticFloat(base_ecef, max_gap_s=max_gap_s, slip_threshold_m=slip_threshold_m)
     return tuple(
         solver.step(r.epoch, links, initial_ecef=position, reset=reset)
         for r, links, reset in _epoch_links(
@@ -151,7 +180,12 @@ def _phases(epoch):
 
 
 def _paired_epochs(rover, base, *, track_phase):
-    """Pair exact GPST tags, retaining phase breaks up to each common epoch."""
+    """Pair exact GPST tags, carrying loss of lock or half-cycle flags forward.
+
+    Bits 0 and 1 both retire the previous L1C arc, even if only marked at
+    an unpaired receiver epoch. _phases still excludes currently marked
+    half-cycle observations from the measurement update.
+    """
     rovers, bases = iter(_epochs(rover)), iter(_epochs(base))
     r_item, b_item = next(rovers, None), next(bases, None)
     reset = False
@@ -169,7 +203,7 @@ def _paired_epochs(rover, base, *, track_phase):
                     for sat in row.satellites
                     if sat.satellite.startswith("G")
                     for obs in sat.signals
-                    if obs.code == "L1C" and (obs.lli or 0) & 1
+                    if obs.code == "L1C" and (obs.lli or 0) & 0b11
                 )
         if rt == bt:
             yield rt, r, b, reset, frozenset(lost)
@@ -241,7 +275,7 @@ def _epoch_links(rover_obs, base_obs, nav, base_ecef, position, config, *, phase
             )
             if sat in r_phase and sat in b_phase:
                 lr, lb = r_phase[sat], b_phase[sat]
-                phase = _L1_WAVELENGTH_M * (lr - lb) + C * (r_state.clock_s - b_state.clock_s)
+                phase = GPS_L1_WAVELENGTH_M * (lr - lb) + C * (r_state.clock_s - b_state.clock_s)
                 links.append(PhaseLink(code, phase, phase_sigma**2 * elev_weight, sat in lost))
             else:
                 links.append(PhaseLink(code))

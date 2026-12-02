@@ -1,15 +1,17 @@
-"""Replay the three Zimmerwald GPS L1 controls and export aligned ENU errors."""
+"""Replay the Zimmerwald GPS L1 controls, optionally including integer fixing."""
 
 import argparse
 import csv
+from collections import Counter
 from dataclasses import replace
 from math import cos, hypot, radians, sin, sqrt
 from pathlib import Path
 from statistics import mean, quantiles
 
-from pygnss.rtk import CodeConfig
+from pygnss.rtk import CodeConfig, FixConfig
 from pygnss.rtk.engine import solve_code_epoch
 from pygnss.rtk.rinex import _epoch_links
+from pygnss.rtk.static_fixed import StaticFixed
 from pygnss.rtk.static_float import StaticFloat
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -80,11 +82,19 @@ def main():
         "--data-dir", type=Path, default=ROOT / "tests/data/archives/rtk-zimmerwald"
     )
     parser.add_argument("--output-dir", type=Path, required=True)
+    fix_mode = parser.add_mutually_exclusive_group()
+    fix_mode.add_argument("--integer-fix", action="store_true")
+    fix_mode.add_argument("--partial-fix", action="store_true")
     args = parser.parse_args()
     files = [args.data_dir / name for name in FILES]
     if missing := [p for p in files if not p.is_file()]:
         parser.error(f"missing Zimmerwald input: {missing[0]}")
-    code_only, float_solver = StaticFloat(BASE), StaticFloat(BASE)
+    code_only = StaticFloat(BASE)
+    fixing = args.integer_fix or args.partial_fix
+    float_solver = (
+        StaticFixed(BASE, fix=FixConfig(partial=args.partial_fix)) if fixing else StaticFloat(BASE)
+    )
+    fixed_positions, decisions = [], []
     positions = ([], [], [])
     residuals = []
     for rover, links, reset in _epoch_links(*files, BASE, BASE, CodeConfig(), phase_sigma=0.005):
@@ -94,7 +104,23 @@ def main():
             epoch, (link.code for link in links), base_ecef=BASE, initial_ecef=BASE
         )
         code = code_only.step(epoch, (replace(link, phase_sd_m=None) for link in links))
-        floating = float_solver.step(epoch, links, reset=reset)
+        result = float_solver.step(epoch, links, reset=reset)
+        if fixing:
+            floating = result.float_solution
+            selected = result.solution
+            fixed_positions.append((float(sec), selected.status, *_enu(selected.ecef_m)))
+            decisions.append(
+                (
+                    float(sec),
+                    result.ar_status,
+                    result.ratio,
+                    selected.reference_satellite,
+                    len(result.integer_ambiguities),
+                    result.integer_reference_satellite,
+                )
+            )
+        else:
+            floating = result
         for rows, estimate, expected in zip(
             positions,
             (independent, code, floating),
@@ -120,6 +146,29 @@ def main():
         ("gpst_sod", "target", "reference", "residual_m"),
         residuals,
     )
+    if fixing:
+        _write(
+            args.output_dir / "fixed_positions.csv",
+            ("gpst_sod", "status", "E", "N", "U"),
+            fixed_positions,
+        )
+        _write(
+            args.output_dir / "integer_decisions.csv",
+            ("gpst_sod", "ar_status", "ratio", "reference", "n_dd_fixed", "integer_reference"),
+            decisions,
+        )
+        accepted = [
+            i for i, row in enumerate(fixed_positions) if row[1] in ("fixed", "partial_fixed")
+        ]
+        print("AR decisions:", Counter(row[1] for row in decisions))
+        print("Selected statuses:", Counter(row[1] for row in fixed_positions))
+        print("Fixed:", len(accepted), "/", len(fixed_positions))
+        print("Selected outputs:", _metrics(fixed_positions))
+        if len(accepted) >= 2:
+            print("First fix GPST s:", fixed_positions[accepted[0]][0])
+            print("Fixed epochs:", _metrics([fixed_positions[i] for i in accepted]))
+            print("Float on fixed epochs:", _metrics([positions[2][i] for i in accepted]))
+            print("Max fixed 3D mm:", max(hypot(*fixed_positions[i][2:]) for i in accepted) * 1000)
     peak = max(residuals, key=lambda r: abs(r[-1]))
     print("Carrier residuals:", len(residuals), "RMS mm:", _rms(r[-1] for r in residuals) * 1000)
     print("Peak carrier residual (GPST s, target, reference, m):", peak)

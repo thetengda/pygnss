@@ -10,6 +10,7 @@ from pygnss.gnssio import Epoch, TimeSystem
 from pygnss.gnssio.formats.rinex import NavigationRecord
 
 C = 299792458.0
+GPS_L1_WAVELENGTH_M = C / 1575420000.0
 OMEGA_E = 7.2921151467e-5
 _MU = 3.986005e14
 _RELATIVITY = -4.442807633e-10
