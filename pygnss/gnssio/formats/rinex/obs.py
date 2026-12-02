@@ -5,7 +5,16 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from ...models.time import Epoch
-from .base import HeaderRecord, Lines, RinexHeader, calendar, header_record, number, obs_types
+from .base import (
+    _SYSTEMS,
+    HeaderRecord,
+    Lines,
+    RinexHeader,
+    calendar,
+    header_record,
+    number,
+    obs_types,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,13 +103,31 @@ def _strength_unit(payload: str) -> str | None:
     return "dB-Hz" if value.upper() == "DBHZ" else value or None
 
 
+class _ObservationLayout:
+    """Active observation declarations shared by the reader and writer."""
+
+    def __init__(self, header: RinexHeader):
+        self.major = int(header.version[0])
+        self.system = header.time_system
+        self.types = header.observation_types
+        strength_rec = header.get("SIGNAL STRENGTH UNIT")
+        self.strength_unit = _strength_unit(strength_rec[0]) if strength_rec else None
+
+    def update(self, events: tuple[HeaderRecord, ...]) -> None:
+        self.types = obs_types(events, self.major, "O", self.types)
+        for rec in events:
+            if rec.label == "SIGNAL STRENGTH UNIT":
+                self.strength_unit = _strength_unit(rec.value)
+        time_code = next(
+            (rec.value[48:51].strip() for rec in events if rec.label == "TIME OF FIRST OBS"), ""
+        )
+        self.system = _SYSTEMS.get(time_code, self.system)
+
+
 def iter_observations(lines: Lines, header: RinexHeader):
     """Yield one epoch or special event at a time, honoring in-band header changes."""
-    modern = header.version[0] != "2"
-    system = header.time_system
-    types = header.observation_types
-    strength_rec = header.get("SIGNAL STRENGTH UNIT")
-    strength_unit = _strength_unit(strength_rec[0]) if strength_rec else None
+    layout = _ObservationLayout(header)
+    modern = layout.major != 2
     for line in lines:
         if not line.strip():
             continue
@@ -122,7 +149,7 @@ def iter_observations(lines: Lines, header: RinexHeader):
             if not parts and flag in {2, 3, 4, 5}:
                 epoch = None
             else:
-                epoch = calendar(parts, system, short_year=not modern, second_tail=suffix)
+                epoch = calendar(parts, layout.system, short_year=not modern, second_tail=suffix)
             offset = Decimal(clock) if clock else None
             if offset is not None and not offset.is_finite():
                 raise ValueError("non-finite receiver clock offset")
@@ -131,22 +158,7 @@ def iter_observations(lines: Lines, header: RinexHeader):
                     header_record(lines.require("special event record")) for _ in range(count)
                 )
                 if flag in {3, 4}:
-                    types = obs_types(events, int(header.version[0]), "O", types)
-                    for rec in events:
-                        if rec.label == "SIGNAL STRENGTH UNIT":
-                            strength_unit = _strength_unit(rec.value)
-                    t = next(
-                        (
-                            rec.value[48:51].strip()
-                            for rec in events
-                            if rec.label == "TIME OF FIRST OBS"
-                        ),
-                        "",
-                    )
-                    if t:
-                        from .base import _SYSTEMS
-
-                        system = _SYSTEMS.get(t, system)
+                    layout.update(events)
                 yield ObservationEpoch(epoch, flag, offset, (), events)
                 continue
             sats = []
@@ -154,15 +166,15 @@ def iter_observations(lines: Lines, header: RinexHeader):
                 for _ in range(count):
                     row = lines.require("satellite observations")
                     sat = _satellite(row[:3], None)
-                    if sat[0] not in types:
+                    if sat[0] not in layout.types:
                         raise ValueError(f"no observation type declaration for {sat}")
-                    codes = types[sat[0]]
+                    codes = layout.types[sat[0]]
                     _tail(row, 3 + 16 * len(codes))
                     sats.append(
                         SatelliteObservation(
                             sat,
                             tuple(
-                                _signal(code, row[3 + 16 * i : 3 + 16 * (i + 1)], strength_unit)
+                                _signal(code, row[3 + 16 * i : 3 + 16 * (i + 1)], layout.strength_unit)
                                 for i, code in enumerate(codes)
                             ),
                         )
@@ -176,7 +188,7 @@ def iter_observations(lines: Lines, header: RinexHeader):
                             raise ValueError("invalid RINEX 2 satellite list continuation")
                     j = 32 + 3 * (i % 12)
                     sat_ids.append(_satellite(line[j : j + 3], header.system or "G"))
-                codes = types["*"]
+                codes = layout.types["*"]
                 for sat in sat_ids:
                     fields = []
                     for j in range(0, len(codes), 5):
@@ -184,7 +196,7 @@ def iter_observations(lines: Lines, header: RinexHeader):
                         n = min(5, len(codes) - j)
                         _tail(row, 16 * n)
                         fields.extend(
-                            _signal(codes[j + i], row[16 * i : 16 * (i + 1)], strength_unit)
+                            _signal(codes[j + i], row[16 * i : 16 * (i + 1)], layout.strength_unit)
                             for i in range(n)
                         )
                     sats.append(SatelliteObservation(sat, tuple(fields)))

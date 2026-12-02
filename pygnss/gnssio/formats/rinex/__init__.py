@@ -13,6 +13,7 @@ from .met import MeteorologicalRecord, iter_meteorology
 from .nav import NavigationRecord, iter_navigation
 from .nav_fields import NavigationField
 from .obs import Observation, ObservationEpoch, SatelliteObservation, iter_observations
+from .obs_writer import RinexObsWriter
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +125,7 @@ __all__ = [
     "ObservationEpoch",
     "RinexData",
     "RinexHeader",
+    "RinexObsWriter",
     "RinexReader",
     "SatelliteObservation",
     "compress_crinex",

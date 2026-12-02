@@ -9,7 +9,7 @@
 - `validate(source, *, format=None, member=None, **options)`: return a `ValidationReport`
   with categorized errors and warnings.
 - `write(data, destination, *, format=None, **options)`: use the registered writer for the
-  given format or recognized destination suffix. SP3 and CLK are registered.
+  given format or recognized destination suffix. RINEX 3.05 OBS, SP3 and CLK are registered.
 - `supported_formats()`: canonical registered keys, not a specification coverage certification.
 - `parse_product_filename(name)`: parse nominal IGS filename fields, not file contents.
 
@@ -17,6 +17,28 @@ Explicit reader classes accept `Reader.read(source)` or `Reader.parse(open_strea
 The latter assumes compression has already been handled. Prefer inspecting the class and its
 record types with `help()` for exact options and units. If reusing an open input after inspection,
 rewind it first; neither operation promises to restore a stream's current position.
+
+## Write RINEX OBS
+
+~~~python
+from pygnss import gnssio
+
+obs = gnssio.read("station.rnx.gz")
+gnssio.write(obs, "station-copy.rnx.gz")
+~~~
+
+The writer accepts a parsed **RINEX 3.05 OBS** model. It keeps the source header,
+unknown header records, event records, epoch and satellite order, observation values,
+LLI, SSI, and receiver clock offsets. Flag 3/4 event updates control the layout
+for subsequent records. Numeric edits must fit the native fields exactly;
+they are not silently rounded. The writer does not update source header summaries
+such as declared time bounds or observation totals after edits.
+
+Paths support plain ASCII or gzip and are replaced only after successful serialization.
+For an unnamed open text stream, specify `format="rinex"`; the stream stays open and
+can contain partial output on error. Reading a 3.05 file via CRINEX is supported, but
+the writer outputs ordinary RINEX. Use `compress_crinex()` separately if needed.
+There is no cross-version conversion or header synthesis, and NAV/MET are read-only.
 
 ## Write CLK
 
@@ -48,7 +70,7 @@ and can contain partial output if serialization fails.
 
 ## Writer provenance
 
-CLK outputs add a `COMMENT` before `END OF HEADER`; SP3-d outputs add an
+RINEX OBS and CLK outputs add a `COMMENT` before `END OF HEADER`; SP3-d outputs add an
 `/*` record before the first epoch. The comment identifies pygnss and includes
 its version when available and when it fits. SP3-a/c keep their four comment
 slots: a spare slot is preferred, otherwise the signature is appended within
