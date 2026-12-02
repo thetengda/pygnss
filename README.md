@@ -20,6 +20,8 @@ Reserved subpackages (no implementations yet):
 
 - `pygnss.frontend`: GNSS observation models and physical corrections.
 - `pygnss.backend`: numerical estimation and external solver adapters.
+- [`pygnss.rtk`](docs/rtk/index.md): receiver-independent relative positioning workflows.
+- [`pygnss.gsdcgo`](docs/gsdcgo/index.md): GSDC positioning workflows.
 
 The optional `backend` extra declares FilterPy and GTSAM 4.3 or newer. On a
 platform with a compatible GTSAM distribution, install it with
