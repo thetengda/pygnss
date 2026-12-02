@@ -41,9 +41,14 @@ class MeteorologicalRecord:
     samples: tuple[MeteorologicalSample, ...]
 
 
+def _short_year(version: str) -> bool:
+    """Use the two-digit MET year through RINEX 3.01."""
+    return version.startswith("2.") or version in {"3.00", "3.01"}
+
+
 def iter_meteorology(lines: Lines, header: RinexHeader):
     """Yield native-unit weather samples, handling pre-3.02 dates and continuations."""
-    short = header.version[0] == "2" or header.version in {"3.00", "3.01"}
+    short = _short_year(header.version)
     prefix = 18 if short else 20
     codes = header.observation_types["*"]
     for line in lines:

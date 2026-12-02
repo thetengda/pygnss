@@ -27,7 +27,7 @@ class Format:
 
 
 _BUILTIN = {
-    "rinex": Format("rinex", "RinexReader", writer="RinexObsWriter"),
+    "rinex": Format("rinex", "RinexReader", writer="RinexWriter"),
     "sp3": Format("sp3", "Sp3Reader", writer="Sp3Writer"),
     "clk": Format("clk", "ClockReader", writer="ClockWriter"),
     "erp": Format("erp", "ErpReader"),

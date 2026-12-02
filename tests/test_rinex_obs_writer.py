@@ -9,7 +9,7 @@ import pytest
 
 from pygnss import gnssio
 from pygnss.gnssio.core.exceptions import ParseError, UnsupportedFormatError
-from pygnss.gnssio.formats.rinex import compress_crinex, decompress_crinex
+from pygnss.gnssio.formats.rinex import RinexObsWriter, compress_crinex, decompress_crinex
 
 
 def _header(payload, label):
@@ -78,7 +78,7 @@ def test_obs_writer_rejects_nav_not_obs():
     data = gnssio.read(StringIO(src + _header("", "END OF HEADER")))
     out = StringIO()
     with pytest.raises(UnsupportedFormatError, match="OBS"):
-        gnssio.write(data, out, format="rinex")
+        RinexObsWriter.write(data, out)
     assert not out.getvalue()
 
 

@@ -14,6 +14,7 @@ from .nav import NavigationRecord, iter_navigation
 from .nav_fields import NavigationField
 from .obs import Observation, ObservationEpoch, SatelliteObservation, iter_observations
 from .obs_writer import RinexObsWriter
+from .writer import RinexWriter
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +128,7 @@ __all__ = [
     "RinexHeader",
     "RinexObsWriter",
     "RinexReader",
+    "RinexWriter",
     "SatelliteObservation",
     "compress_crinex",
     "decompress_crinex",

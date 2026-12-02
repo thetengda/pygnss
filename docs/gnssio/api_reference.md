@@ -9,7 +9,7 @@
 - `validate(source, *, format=None, member=None, **options)`: return a `ValidationReport`
   with categorized errors and warnings.
 - `write(data, destination, *, format=None, **options)`: use the registered writer for the
-  given format or recognized destination suffix. RINEX OBS, SP3, CLK and Bias-SINEX
+  given format or recognized destination suffix. RINEX OBS/NAV/MET, SP3, CLK and Bias-SINEX
   1.00 are registered.
 - `supported_formats()`: canonical registered keys, not a specification coverage certification.
 - `parse_product_filename(name)`: parse nominal IGS filename fields, not file contents.
@@ -44,7 +44,35 @@ Paths support plain ASCII or gzip and are replaced only after successful seriali
 For an unnamed open text stream, specify `format="rinex"`; the stream stays open and
 can contain partial output on error. A model read from CRINEX can also be written, but
 the writer outputs ordinary RINEX. Use `compress_crinex()` separately if needed.
-There is no cross-version conversion or header synthesis, and NAV/MET are read-only.
+There is no cross-version conversion or header synthesis.
+
+## Write RINEX NAV and MET
+
+~~~python
+from pygnss import gnssio
+
+nav = gnssio.read("broadcast.rnx.gz")
+gnssio.write(nav, "broadcast-copy.nav.gz")
+
+met = gnssio.read("station.met")
+gnssio.write(met, "station-copy.met")
+~~~
+
+Both writers accept a parsed model and keep its source version and header. Paths
+support plain ASCII and gzip with atomic replacement; for an unnamed text stream,
+specify `format="rinex"`. The writer adds a provenance comment once. It neither
+converts between versions nor builds a new header.
+
+NAV preserves original message lines, including RINEX 4 markers, correction
+messages and opaque payloads. For ephemerides with a known layout, numeric edits
+to the existing clock and orbit grids must fit the native 19-column scientific
+fields exactly; identities, epochs and grid dimensions cannot be edited. Correction
+and opaque messages are write-through only. NAV records need their source lines.
+
+MET writes GPS time at whole-second resolution, preserving the order of declared
+weather codes and the distinction between blanks and numeric zero. Edited values
+must fit F7.1 exactly. Legacy versions through 3.01 use two-digit years
+(1980–2079); later versions use four-digit years. Source sensor metadata is kept.
 
 ## Write CLK
 
