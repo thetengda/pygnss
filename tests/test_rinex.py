@@ -97,6 +97,7 @@ def test_rinex_nav_v3_glonass_extra_line_305():
     assert a.source == "R01" and a.epoch.system is TimeSystem.GLO
     assert a.clock_fields == (-1e-5, 2e-12, 0.0)
     assert a.orbit_lines[-1] == (-1.0, 2.0, 0.0, -7.0)
+    assert a.named_fields == ()
     with pytest.raises(ParseError, match="continuation"):
         RinexReader.parse(StringIO(source[: -len(orbit)]))
 
@@ -113,6 +114,7 @@ def test_nav4_sto_and_unknown_preserved():
     assert (a.record_type, a.source, a.message_type) == ("STO", "G01", "CNVX")
     assert a.epoch.year == 2025 and a.orbit_lines[0] == (6, 7, 1e-9, 0)
     assert b.raw_lines[-1] == "raw payload"
+    assert b.named_fields == ()
 
 
 @pytest.mark.parametrize(
@@ -251,3 +253,52 @@ def test_legacy_archive_and_compact_rinex_1(name, version, count, is_obs):
         restored = RinexReader.parse(StringIO(encoded.decode("ascii")))
         assert restored.header.compact_version == "1.0"
         assert restored.records == original.records
+
+
+def test_rinex4_navigation_named_fields_on_real_archive(archived):
+    """Check fixed-column values and native units in a mixed RINEX 4.02 file."""
+    from pygnss import gnssio
+
+    source = archived("rinex/brd400_full.rnx.gz")
+    nav = gnssio.read(source).navigation
+    assert all(row.named_fields for row in nav)
+
+    def fields(kind, system, message):
+        row = next(n for n in nav if (n.record_type, n.source[0], n.message_type) == (
+            kind, system, message,
+        ))
+        return {f.name: (f.value, f.unit) for f in row.named_fields}
+
+    assert fields("EPH", "G", "LNAV")["sqrt_a"] == (5153.755249023, "m^0.5")
+    assert fields("EPH", "R", "FDMA")["position_x"] == (-19191.14794922, "km")
+    assert fields("EPH", "E", "INAV")["bgd_e5a_e1"] == (-5.122274160385e-9, "s")
+    assert fields("EPH", "C", "CNV1")["isc_b1cd"] == (-8.731149137020e-10, "s")
+    assert fields("EPH", "C", "CNV1")["tgd_b1cp"] == (9.487848728895e-9, "s")
+    assert fields("EPH", "S", "SBAS")["iodn"] == (105, None)
+    assert fields("STO", "G", "LNAV")["time_offset_code"] == ("GPUT", None)
+    assert fields("STO", "G", "LNAV")["utc_id"] == ("UTC(USNO)", None)
+    assert fields("EOP", "G", "CNVX")["delta_ut1"] == (4.588067531586e-2, "s")
+    assert fields("ION", "E", "IFNV")["ai0"] == (162.25, "sfu")
+
+
+@pytest.mark.parametrize(
+    ("source", "message", "rows", "name", "value", "unit"),
+    [
+        ("G04", "CNV2", 9, "isc_l1cp", 82, "s"),
+        ("R26", "L1OC", 8, "tgd_l2ocp", 34, "s"),
+        ("R26", "L3OC", 8, "isc_l3ocp", 34, "s"),
+        ("I10", "L1NV", 8, "reference_signal_flag", 54, None),
+    ],
+)
+def test_rinex4_navigation_layouts_not_in_archive(source, message, rows, name, value, unit):
+    """Use distinct slot values to detect layout shifts in newly named ephemerides."""
+    nav = hdr("4.02", "N", "M") + h("", "END OF HEADER")
+    nav += f"> EPH {source} {message}\n{source} 2025 01 01 00 00 00"
+    nav += "".join(f"{x:19.12E}" for x in (1, 2, 3)) + "\n"
+    nav += "".join(
+        "    " + "".join(f"{(10 * row + column):19.12E}" for column in range(1, 5)) + "\n"
+        for row in range(1, rows + 1)
+    )
+    record, = RinexReader.parse(StringIO(nav)).navigation
+    field = next(field for field in record.named_fields if field.name == name)
+    assert (field.value, field.unit) == (value, unit)

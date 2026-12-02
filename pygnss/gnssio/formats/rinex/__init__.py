@@ -11,6 +11,7 @@ from .base import HeaderRecord, Lines, RinexHeader, header_record, read_header
 from .crinex import compress_crinex, decompress_crinex
 from .met import MeteorologicalRecord, iter_meteorology
 from .nav import NavigationRecord, iter_navigation
+from .nav_fields import NavigationField
 from .obs import Observation, ObservationEpoch, SatelliteObservation, iter_observations
 
 
@@ -117,6 +118,7 @@ class RinexReader(TextReader):
 __all__ = [
     "HeaderRecord",
     "MeteorologicalRecord",
+    "NavigationField",
     "NavigationRecord",
     "Observation",
     "ObservationEpoch",

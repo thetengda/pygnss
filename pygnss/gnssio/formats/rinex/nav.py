@@ -6,6 +6,7 @@ from decimal import Decimal, InvalidOperation
 
 from ...models.time import Epoch
 from .base import _NAV_SYSTEMS, Lines, RinexHeader, calendar, number
+from .nav_fields import NavigationField, describe_navigation
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +26,11 @@ class NavigationRecord:
     clock_fields: tuple[float | None, ...]
     orbit_lines: tuple[tuple[float | None, ...], ...]
     raw_lines: tuple[str, ...]
+
+    @property
+    def named_fields(self) -> tuple[NavigationField, ...]:
+        """Return named native-unit fields for supported RINEX 4 message layouts."""
+        return describe_navigation(self)
 
     @property
     def satellite(self) -> str | None:

@@ -20,3 +20,29 @@ Use `pygnss.gnssio.utils.convert_units(value, "km", "m")` for compatible physica
 No implicit conversion between frames, phase cycles and range, or analysis-center bias datums.
 For now, typed records are intentionally format-specific; there is no unified orbit propagator
 or harmonized navigation schema.
+
+## RINEX 4 navigation fields
+
+```python
+from pygnss import gnssio
+
+for record in gnssio.iter_records("broadcast.rnx"):
+    fields = {field.name: field for field in record.named_fields}
+    if "toe" in fields:
+        print(record.satellite, fields["toe"].value, fields["toe"].unit)
+```
+
+`NavigationRecord.named_fields` follows the layouts in
+[RINEX 4.02 Appendix A](https://files.igs.org/pub/data/format/rinex_4.02.pdf#page=78).
+Each field has a name, a value (including `None` for missing values), and
+its source unit or `None` for codes, masks, text and dimensionless numbers.
+No unit conversion, time conversion, broadcast bit-field expansion, or model
+evaluation is performed. The positions and numeric values in the original
+`clock_fields` and `orbit_lines` and the text in `raw_lines` are unchanged.
+
+Named EPH layouts cover GPS/QZSS LNAV, CNAV and CNV2; Galileo INAV and FNAV;
+GLONASS FDMA, L1OC and L3OC; BeiDou D1, D2 and CNV1/2/3; NavIC LNAV and
+L1NV; and SBAS. Known STO/EOP and Klobuchar, NeQuick and BDGIM ION layouts
+are also named. GPS CNV2, GLONASS L1OC/L3OC and NavIC L1NV are not present
+in the current mixed real archive. Unknown layouts, incompatible row counts
+and RINEX 2/3 records return an empty named view.
