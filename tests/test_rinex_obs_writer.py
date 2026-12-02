@@ -59,11 +59,25 @@ def test_obs_writer_columns_and_events():
     assert again.getvalue() == rendered
 
 
-@pytest.mark.parametrize("version", ["3.04", "4.02"])
-def test_obs_writer_rejects_other_versions(version):
+@pytest.mark.parametrize(
+    "version", ["3.00", "3.01", "3.02", "3.03", "3.04", "3.05", "4.00", "4.01", "4.02"]
+)
+def test_obs_writer_preserves_modern_source_version(version):
     data = gnssio.read(StringIO(_source(version)))
     out = StringIO()
-    with pytest.raises(UnsupportedFormatError, match=r"3\.05"):
+    gnssio.write(data, out, format="rinex")
+    assert out.getvalue().splitlines()[0][:9].strip() == version
+    assert (
+        out.getvalue().split("END OF HEADER\n")[1] == _source(version).split("END OF HEADER\n")[1]
+    )
+    assert gnssio.read(StringIO(out.getvalue())).records == data.records
+
+
+def test_obs_writer_rejects_nav_not_obs():
+    src = _header(f"{'3.04':>9}{'':11}N{'':19}G", "RINEX VERSION / TYPE")
+    data = gnssio.read(StringIO(src + _header("", "END OF HEADER")))
+    out = StringIO()
+    with pytest.raises(UnsupportedFormatError, match="OBS"):
         gnssio.write(data, out, format="rinex")
     assert not out.getvalue()
 
@@ -140,3 +154,121 @@ def test_obs_writer_full_wettzell_day(archived, tmp_path):
     plain = gzip.decompress(destination.read_bytes())
     recovered = decompress_crinex(compress_crinex(plain))
     assert gnssio.read(StringIO(recovered.decode("ascii"))).records == data.records
+
+
+@pytest.mark.parametrize("offset", [" " * 15, "-0.000000000001"])
+def test_obs_writer_402_preserves_picoseconds_and_clock_in_separate_columns(offset):
+    source = _source("4.02").replace(
+        "> 2025 01 01 00 00  1.1234567  0  1       0.000000001234",
+        "> 2025 01 01 00 00 59.9999999  0  1      " + offset + " 00009",
+    )
+    data = gnssio.read(StringIO(source))
+    assert data.observations[0].epoch.second == Decimal("59.999999900009")
+    out = StringIO()
+    gnssio.write(data, out, format="rinex")
+    row = out.getvalue().split("END OF HEADER\n")[1].splitlines()[0]
+    assert row[18:29] == " 59.9999999"
+    assert row[41:56] == offset
+    assert row[56:] == " 00009"
+    assert gnssio.read(StringIO(out.getvalue())).records == data.records
+
+
+@pytest.mark.parametrize(
+    ("version", "second"),
+    [
+        ("3.04", "1.12345671"),
+        ("4.01", "1.12345671"),
+        ("4.02", "1.1234567891234"),
+    ],
+)
+def test_obs_writer_rejects_subresolution_epoch_edits(version, second):
+    data = gnssio.read(StringIO(_source(version)))
+    first, *rest = data.observations
+    first = replace(first, epoch=replace(first.epoch, second=Decimal(second)))
+    with pytest.raises(ParseError, match="epoch seconds"):
+        gnssio.write(replace(data, records=(first, *rest)), StringIO(), format="rinex")
+
+
+def _source_v2(version, clock=" 0.000123456"):
+    return (
+        _header(f"{version:>9}{'':11}O{'':19}M", "RINEX VERSION / TYPE")
+        + _header("     6    C1    L1    D1    S1    P2    L2", "# / TYPES OF OBSERV")
+        + _header("", "END OF HEADER")
+        + " 99 12 31 23 59 59.0000000  0 13"
+        + "G01G02G03G04G05G06G07G08G09G10G11G12"
+        + clock
+        + "\n"
+        + "                                R01\n"
+        + ("        10.500  " * 5 + "\n" + "        42.00018\n") * 13
+        + "                            4  1\n"
+        + _header("     1    L1", "# / TYPES OF OBSERV")
+        + " 00  1  1  0  0  0.0000000  6  1R01\n"
+        + "         1.00000\n"
+    )
+
+
+@pytest.mark.parametrize("version", ["2.00", "2.01", "2.10", "2.11", "2.12"])
+def test_obs_writer_legacy_wrapped_satellites_and_signals(version):
+    source = _source_v2(version)
+    data = gnssio.read(StringIO(source))
+    out = StringIO()
+    gnssio.write(data, out, format="rinex")
+    rendered = out.getvalue()
+    assert rendered.split("END OF HEADER\n")[1] == source.split("END OF HEADER\n")[1]
+    restored = gnssio.read(StringIO(rendered))
+    assert restored.records == data.records
+    assert restored.version == version
+    assert restored.observations[0].receiver_clock_offset_s == Decimal("0.000123456")
+    assert restored.observations[0].satellites[-1].satellite == "R01"
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"clock": Decimal("-0.0000000001")}, "clock offset"),
+        ({"year": 2080}, "year"),
+    ],
+)
+def test_obs_writer_legacy_rejects_nonrepresentable_time(changes, message):
+    data = gnssio.read(StringIO(_source_v2("2.11")))
+    first, *rest = data.observations
+    first = (
+        replace(first, receiver_clock_offset_s=changes["clock"])
+        if "clock" in changes
+        else replace(first, epoch=replace(first.epoch, year=changes["year"]))
+    )
+    with pytest.raises(ParseError, match=message):
+        gnssio.write(replace(data, records=(first, *rest)), StringIO(), format="rinex")
+
+
+def test_obs_writer_legacy_clock_with_fewer_than_12_satellites():
+    source = _source_v2("2.11").replace(
+        " 00  1  1  0  0  0.0000000  6  1R01\n",
+        " 00  1  1  0  0  0.0000000  6  1R01" + " " * 33 + "-0.123456789\n",
+    )
+    data = gnssio.read(StringIO(source))
+    out = StringIO()
+    gnssio.write(data, out, format="rinex")
+    assert out.getvalue().splitlines()[-2][68:80] == "-0.123456789"
+    assert gnssio.read(StringIO(out.getvalue())).records == data.records
+
+
+@pytest.mark.parametrize(
+    ("source", "version", "epochs", "output"),
+    [
+        ("legacy/07590920.05o", "2.10", 123, "legacy.05o"),
+        ("revisions/BIK000KGZ_R_20221420000_01D_30S_MO.crx.gz", "4.00", 2880, "modern.rnx.gz"),
+    ],
+)
+def test_obs_writer_archived_non_305(source, version, epochs, output, archived, tmp_path):
+    data = gnssio.read(archived(source))
+    assert (data.version, len(data.observations)) == (version, epochs)
+    target = tmp_path / output
+    gnssio.write(data, target)
+    restored = gnssio.read(target)
+    assert restored.version == version
+    assert restored.records == data.records
+    assert restored.header.compact_version is None
+    assert tuple(
+        h for h in restored.header.records if not h.raw.startswith("Written by pygnss")
+    ) == (data.header.records)

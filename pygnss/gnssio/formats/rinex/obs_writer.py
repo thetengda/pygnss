@@ -1,4 +1,4 @@
-"""Serialize parsed RINEX 3.05 observation products without rounding."""
+"""Serialize parsed RINEX observation products without rounding."""
 
 import gzip
 import re
@@ -55,10 +55,11 @@ def _raw_rows(records: tuple[HeaderRecord, ...]) -> tuple[str, ...]:
     return rows
 
 
-def _epoch_line(record: ObservationEpoch, layout: _ObservationLayout, count: int) -> str:
-    if count > 999:
-        raise ParseError("RINEX OBS epoch count does not fit I3")
+def _modern_epoch_line(
+    record: ObservationEpoch, layout: _ObservationLayout, count: int, picoseconds: bool
+) -> str:
     epoch = record.epoch
+    tail = ""
     if epoch is None:
         if record.flag not in {2, 3, 4, 5}:
             raise ParseError("RINEX OBS observation or cycle-slip record requires an epoch")
@@ -66,17 +67,82 @@ def _epoch_line(record: ObservationEpoch, layout: _ObservationLayout, count: int
     else:
         if epoch.system != layout.system:
             raise ParseError("RINEX OBS epoch time system disagrees with active header")
+        if picoseconds:
+            # Split the exact F16.12 rendering; rounding the first part would shift the epoch.
+            field = _fixed(epoch.second, 16, 12, "epoch seconds")
+            seconds, extra = field[:11], field[11:]
+            if extra != "00000":
+                tail = " " + extra
+        else:
+            seconds = _fixed(epoch.second, 11, 7, "epoch seconds")
         time = (
             f" {epoch.year:04d} {epoch.month:02d} {epoch.day:02d} "
-            f"{epoch.hour:02d} {epoch.minute:02d}" + _fixed(epoch.second, 11, 7, "epoch seconds")
+            f"{epoch.hour:02d} {epoch.minute:02d}" + seconds
         )
     clock = record.receiver_clock_offset_s
     offset = "" if clock is None else " " * 6 + _fixed(clock, 15, 12, "receiver clock offset")
-    return f">{time}  {record.flag}{count:3d}{offset}"
+    if tail and not offset:
+        offset = " " * 21
+    return f">{time}  {record.flag}{count:3d}{offset}{tail}"
+
+
+def _legacy_epoch_lines(
+    record: ObservationEpoch, layout: _ObservationLayout, count: int, svs: list[str]
+) -> list[str]:
+    """Render the RINEX 2 epoch, including any satellite list continuation."""
+    epoch = record.epoch
+    if epoch is None:
+        if record.flag not in {2, 3, 4, 5}:
+            raise ParseError("RINEX OBS observation or cycle-slip record requires an epoch")
+        time = " " * 26
+    else:
+        if epoch.system != layout.system:
+            raise ParseError("RINEX OBS epoch time system disagrees with active header")
+        if not 1980 <= epoch.year <= 2079:
+            raise ParseError("RINEX OBS legacy epoch year must be in 1980–2079")
+        time = (
+            f" {epoch.year % 100:02d} {epoch.month:2d} {epoch.day:2d} "
+            f"{epoch.hour:2d} {epoch.minute:2d}" + _fixed(epoch.second, 11, 7, "epoch seconds")
+        )
+    first = f"{time}  {record.flag}{count:3d}" + "".join(svs[:12])
+    clock = record.receiver_clock_offset_s
+    if clock is not None:
+        first = first.ljust(68) + _fixed(clock, 12, 9, "receiver clock offset")
+    return [first, *(" " * 32 + "".join(svs[i : i + 12]) for i in range(12, len(svs), 12))]
+
+
+def _satellite_rows(
+    record: ObservationEpoch, layout: _ObservationLayout
+) -> tuple[list[str], list[str]]:
+    """Validate observations and render the native satellite-data layout."""
+    svs = []
+    rows = []
+    seen: set[str] = set()
+    for satellite in record.satellites:
+        sv = satellite.satellite
+        if not re.fullmatch(r"[GRECJIS][0-9]{2}", sv) or sv in seen:
+            raise ParseError(f"invalid or duplicate RINEX OBS satellite: {sv!r}")
+        seen.add(sv)
+        svs.append(sv)
+        codes = layout.types.get("*" if layout.major == 2 else sv[0])
+        if codes != tuple(obs.code for obs in satellite.signals):
+            raise ParseError(f"RINEX OBS signal order or count disagrees with header for {sv}")
+        if any(
+            obs.strength_unit != (layout.strength_unit if obs.code.startswith("S") else None)
+            for obs in satellite.signals
+        ):
+            raise ParseError(f"RINEX OBS strength unit disagrees with header for {sv}")
+        fields = [_signal_field(obs, record.flag == 6) for obs in satellite.signals]
+        if layout.major == 2:
+            rows.extend("".join(fields[i : i + 5]) for i in range(0, len(fields), 5))
+        else:
+            rows.append(sv + "".join(fields))
+    return svs, rows
 
 
 def _write_epochs(data: "RinexData", stream: TextIO) -> None:
     layout = _ObservationLayout(data.header)
+    picoseconds = data.version == "4.02"
     for record in data.records:
         if not isinstance(record, ObservationEpoch):
             raise ParseError("RINEX OBS writer requires observation or event records")
@@ -86,43 +152,31 @@ def _write_epochs(data: "RinexData", stream: TextIO) -> None:
             if record.satellites:
                 raise ParseError("RINEX OBS special events cannot include satellite observations")
             rows = _raw_rows(record.event_records)
-            epoch_line = _epoch_line(record, layout, len(rows))
-            if record.flag in {3, 4}:
-                try:
-                    layout.update(record.event_records)
-                except ValueError as exc:
-                    raise ParseError(f"invalid RINEX OBS event header: {exc}") from exc
+            svs: list[str] = []
+            count = len(rows)
         else:
             if record.event_records:
                 raise ParseError("RINEX OBS measurement epochs cannot include event header rows")
-            epoch_line = _epoch_line(record, layout, len(record.satellites))
-            rows = []
-            seen: set[str] = set()
-            for satellite in record.satellites:
-                sv = satellite.satellite
-                if not re.fullmatch(r"[GRECJIS][0-9]{2}", sv) or sv in seen:
-                    raise ParseError(f"invalid or duplicate RINEX OBS satellite: {sv!r}")
-                seen.add(sv)
-                codes = layout.types.get(sv[0])
-                if codes != tuple(obs.code for obs in satellite.signals):
-                    raise ParseError(
-                        f"RINEX OBS signal order or count disagrees with header for {sv}"
-                    )
-                if any(
-                    obs.strength_unit
-                    != (layout.strength_unit if obs.code.startswith("S") else None)
-                    for obs in satellite.signals
-                ):
-                    raise ParseError(f"RINEX OBS strength unit disagrees with header for {sv}")
-                rows.append(
-                    sv + "".join(_signal_field(obs, record.flag == 6) for obs in satellite.signals)
-                )
-        stream.write(epoch_line + "\n")
+            svs, rows = _satellite_rows(record, layout)
+            count = len(svs)
+        if count > 999:
+            raise ParseError("RINEX OBS epoch count does not fit I3")
+        epoch_lines = (
+            _legacy_epoch_lines(record, layout, count, svs)
+            if layout.major == 2
+            else [_modern_epoch_line(record, layout, count, picoseconds)]
+        )
+        if record.flag in {3, 4}:
+            try:
+                layout.update(record.event_records)
+            except ValueError as exc:
+                raise ParseError(f"invalid RINEX OBS event header: {exc}") from exc
+        stream.writelines(row + "\n" for row in epoch_lines)
         stream.writelines(row + "\n" for row in rows)
 
 
 class RinexObsWriter:
-    """Write RINEX 3.05 observation and event records with their source header."""
+    """Write RINEX observation and event records with their source header."""
 
     @classmethod
     def write(cls, data: "RinexData", destination: str | Path | TextIO) -> None:
@@ -164,8 +218,8 @@ class RinexObsWriter:
         if not isinstance(data, RinexData):
             raise ParseError("RINEX OBS writer requires parsed RinexData")
         header = data.header
-        if (header.version, header.file_type) != ("3.05", "O"):
-            raise UnsupportedFormatError("only RINEX 3.05 OBS writing is implemented")
+        if header.file_type != "O":
+            raise UnsupportedFormatError("RINEX writer only supports OBS products")
         rows = _raw_rows(header.records)
         lines = Lines(iter(rows))
         if (

@@ -8,7 +8,7 @@ not that `read()` returns a lazy object.
 
 | Format / versions | Read | Write | Stream | Validation and evidence | Primary spec / limitations |
 |---|---|---|---|---|---|
-| RINEX OBS 2.x, 3.x, 4.x | Partial | 3.05 only | Yes | Real 2.10/3.05 and GFZ 4.00, synthetic 4.02 precision; 3.05 full-day round trip | [IGS RINEX](https://files.igs.org/pub/data/format/); corrections remain source metadata |
+| RINEX OBS 2.x, 3.x, 4.x | Partial | 2.00/2.01/2.10–2.12, 3.00–3.05, 4.00–4.02 (same version) | Yes | Archived 2.10/3.05/4.00 round trips; synthetic 4.02 picosecond round trip | [IGS RINEX](https://files.igs.org/pub/data/format/); corrections remain source metadata |
 | RINEX NAV 2.x, 3.x, 4.x | Partial | No | Yes | Real 2.00/2.01/2.10/3.04/4.02; mixed seven constellations in 4.02 | [IGS RINEX](https://files.igs.org/pub/data/format/); version-aware named fields (see [models](data_models.md)); positional cells also preserved |
 | RINEX MET 2.x, 3.x, 4.x | Partial | No | Yes | BKG 2.00/3.05 and GFZ 4.00 archive days | [IGS RINEX](https://files.igs.org/pub/data/format/); additional revisions and sensor fields not exhaustively checked |
 | CRINEX 1.0 / 3.0 | Partial | Codec helper | No | Real CRINEX 3 and 2.10 observation round-trip via CRINEX 1 | [RNXCMP](https://terras.gsi.go.jp/ja/crx2rnx.html); optional Hatanaka extra, whole file, RNXCMP 4.1.0 rejects RINEX 4.02 high-precision OBS |
@@ -40,5 +40,5 @@ not that `read()` returns a lazy object.
 | Leap-seconds.list | Partial | No | N/A | Known independent transition and epoch anchors | [IANA tzdata](https://data.iana.org/time-zones/tzdb/leap-seconds.list); caller supplies current table, no network on import |
 | UBX, SBF, NovAtel OEM, Trimble RT17 | Planned | No | No | None | Optional receiver extensions; no generic signatures that imply support |
 
-RINEX 3.05 OBS, SP3, CLK and Bias-SINEX 1.00 writers are exposed through `gnssio.write()`. To use the
+RINEX OBS, SP3, CLK and Bias-SINEX 1.00 writers are exposed through `gnssio.write()`. To use the
 Hatanaka encoder, import `compress_crinex` from `pygnss.gnssio.formats.rinex`.
