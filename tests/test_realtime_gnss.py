@@ -100,8 +100,9 @@ def test_igs_ssr_phase_and_protocol_distinction():
     assert s.yaw_semicircles == 1 and s.yaw_rate_semicircles_s == -1 / 8192
     assert s.biases[0].value_m == pytest.approx(-0.0123)
     assert s.biases[0].discontinuity_counter == 5
-    with pytest.raises(UnsupportedFormatError, match="version"):
-        decode_igs_ssr(_igs(86, version=2))
+    for unsupported_version in (2, 3):
+        with pytest.raises(UnsupportedFormatError, match="version"):
+            decode_igs_ssr(_igs(86, version=unsupported_version))
 
 
 def test_igs_ssr_combined_and_vtec():

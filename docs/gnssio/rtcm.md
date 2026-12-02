@@ -35,7 +35,10 @@ raw; strict mode reports a parity error on that capture.
 | SBAS | IM121–127 |
 | Global ionosphere | IM201 VTEC spherical harmonics |
 
-The optional compatibility path for version indicator 0 is experimental. For the installed optional pyrtcm adapter, the explicit per-ID dictionary is available below; native implementations always take precedence for 1005, 1006 and 4076.
+The optional compatibility path for version indicator 0 is experimental.
+Version indicator 3 is accepted only for IM023/025/043/045/063/065/103/201,
+checked against a real CNES stream. IDF001 is specific to each subtype.
+Other indicator-3 layouts remain unsupported. For the installed optional pyrtcm adapter, the explicit per-ID dictionary is available below; native implementations always take precedence for 1005, 1006 and 4076.
 
 ```python
 from pyrtcm import RTCM_PAYLOADS_GET, RTCM_PAYLOADS_GET_MSM

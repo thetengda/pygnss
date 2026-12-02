@@ -44,6 +44,26 @@
     "url": "https://files.igs.org/pub/mail/igsreport/2026-October/031169.html"
   },
   {
+    "path": "code-clk/COD21730_v3.CLK.Z",
+    "url": "https://download.aiub.unibe.ch/CODE/2021/COD21730_v3.CLK.Z",
+    "sha256": "6c4f1865c823c9cd151239f1acaff355c0873ab4d848cde3d0b9bc217cfe7469"
+  },
+  {
+    "path": "code-clk/COD21730_v3.CLK_05S.Z",
+    "url": "https://download.aiub.unibe.ch/CODE/2021/COD21730_v3.CLK_05S.Z",
+    "sha256": "1266c5590680a5a08e3d35b6ce53a03c4e6f21be7858288de4084951a13219fa"
+  },
+  {
+    "path": "code-tro/COD0OPSFIN_20250420000_01D_01H_TRO.TRO.gz",
+    "url": "https://garner.ucsd.edu/pub/products/2353/COD0OPSFIN_20250420000_01D_01H_TRO.TRO.gz",
+    "sha256": "84110524720a4626d544397401ca3b3a175aeeedae6cc739ed74978c1e2e5dc7"
+  },
+  {
+    "path": "code-tro/COD0OPSRAP_20263290000_01D_02H_TRO.SNX",
+    "url": "https://download.aiub.unibe.ch/CODE/COD0OPSRAP_20263290000_01D_02H_TRO.SNX",
+    "sha256": "0d41ae3be7c7d219abe0750a84ef1c46404dca4f76e61e00b121225f29cea92f"
+  },
+  {
     "path": "igs/CAS0OPSRAP_20243640000_01D_01D_DCB.BIA.gz",
     "url": "https://igs.bkg.bund.de/root_ftp/IGS/products/2347/CAS0OPSRAP_20243640000_01D_01D_DCB.BIA.gz"
   },
@@ -179,6 +199,11 @@
     "member": "igsrts_ssr.rtcm3"
   },
   {
+    "path": "realtime/pygpsdata-NTRIP-4076.log",
+    "url": "https://raw.githubusercontent.com/semuconsulting/pyrtcm/83c3d1862e60eb4232e8a6c8a5d7e216c621b810/tests/pygpsdata-NTRIP-4076.log",
+    "sha256": "d516703dafd776b2417a16fb428b6e57094ade6fafc906ba739f0d79e0243f35"
+  },
+  {
     "path": "realtime/ref_L6_bnx.nmea",
     "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/claslib/ref_L6_bnx.nmea"
   },
@@ -189,6 +214,26 @@
   {
     "path": "realtime/testglo.rtcm3",
     "url": "https://raw.githubusercontent.com/h-shiono/MRTKLIB/e8b82c48bd69867e476e5b034591f4fecc367a25/tests/data/rtklib/rcvraw/testglo.rtcm3"
+  },
+  {
+    "path": "revisions/BIK000KGZ_R_20221420000_01D_05M_MM.rnx.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/obs_v4/2022/142/BIK000KGZ_R_20221420000_01D_05M_MM.rnx.gz",
+    "sha256": "bea20f9baf1075f84c7fa295056d177244a462149522ab3fe57b93df114edaa7"
+  },
+  {
+    "path": "revisions/BIK000KGZ_R_20221420000_01D_30S_MO.crx.gz",
+    "url": "https://igs.bkg.bund.de/root_ftp/IGS/obs_v4/2022/142/BIK000KGZ_R_20221420000_01D_30S_MO.crx.gz",
+    "sha256": "c1ef32620c11e47f25cd65244044c9409ed2cf1b4333f45dcf3dff9a8fe2fd2e"
+  },
+  {
+    "path": "revisions/noaa-ncn.yaml",
+    "url": "https://raw.githubusercontent.com/awslabs/open-data-registry/main/datasets/noaa-ncn.yaml",
+    "sha256": "bd9e3b34ba2188ef1a1757fa717d58397268830f95e8a7a52365e3d6ee8bcddf"
+  },
+  {
+    "path": "revisions/qzf24170.clk",
+    "url": "https://sys.qzss.go.jp/dod/api/get/final-clk?id=qzf24170.clk",
+    "sha256": "c0915f3d4e15efc61ad705b64d548b3ebd526e345849faa08d88336cad113774"
   },
   {
     "path": "rinex/ACRG00GHA_R_20250010000_01D_05M_MM.rnx.gz",

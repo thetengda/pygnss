@@ -139,3 +139,150 @@ def test_igs_geo_sbas_published_example(archived):
     assert product.version == "2.10" and len(product.records) == 6
     row = product.records[0]
     assert (row.identifier, row.frame_type, row.receiver_index, len(row.data)) == (120, 2, 0, 32)
+
+
+def test_gfz_rinex_400_compact_observations(archived):
+    """Decode GFZ's parallel RINEX 4.00 archive, including native signal flags."""
+    source = archived("revisions/BIK000KGZ_R_20221420000_01D_30S_MO.crx.gz")
+    info = gnssio.inspect(source)
+    assert (info.version, info.compression) == ("4.00", ("gzip", "hatanaka"))
+    product = gnssio.read(source)
+    assert len(product.records) == 2880
+    first, last = product.records[0], product.records[-1]
+    assert first.epoch == Epoch(2022, 5, 22, system=TimeSystem.GPS)
+    assert last.epoch == Epoch(2022, 5, 22, 23, 59, Decimal(30), TimeSystem.GPS)
+    c01 = next(satellite for satellite in first.satellites if satellite.satellite == "C01")
+    signals = {signal.code: signal for signal in c01.signals}
+    assert signals["C1P"].value is None
+    assert signals["C2I"].value == 41028848.470
+    assert (signals["L2I"].value, signals["L2I"].lli, signals["L2I"].ssi) == (
+        213647959.837, 0, 5,
+    )
+
+
+def test_gfz_rinex_400_meteorology(archived):
+    """Retain the complete archived GFZ series and channel order."""
+    source = archived("revisions/BIK000KGZ_R_20221420000_01D_05M_MM.rnx.gz")
+    product = gnssio.read(source)
+    assert (product.version, len(product.records)) == ("4.00", 288)
+    first, last = product.records[0], product.records[-1]
+    assert first.epoch == Epoch(2022, 5, 22, system=TimeSystem.GPS)
+    assert last.epoch == Epoch(2022, 5, 22, 23, 55, system=TimeSystem.GPS)
+    assert [(sample.code, sample.value) for sample in first.samples] == [
+        ("HR", 53.9), ("PR", 923.0), ("TD", 17.6),
+    ]
+
+
+def test_qzss_final_clk_302(archived):
+    """Check satellite/station clock records, precise values and the QZS time tag."""
+    product = gnssio.read(archived("revisions/qzf24170.clk"))
+    assert product.version == "3.02"
+    assert Counter(row.data_type for row in product.records) == {"AS": 9504, "AR": 40252}
+    first, last = product.records[0], product.records[-1]
+    assert (first.data_type, first.identifier, first.epoch) == (
+        "AS", "G01", Epoch(2026, 5, 3, system=TimeSystem.QZS),
+    )
+    assert first.bias_s == Decimal("0.0002841588991777")
+    assert first.bias_sigma_s == Decimal("2.526395216272E-11")
+    assert (last.data_type, last.identifier, last.epoch) == (
+        "AR", "QBRP", Epoch(2026, 5, 3, 23, 55, system=TimeSystem.QZS),
+    )
+    assert last.bias_s == Decimal("-3.606202096025E-8")
+
+
+def test_noaa_cors_catalog_yaml(archived):
+    """Check nested data catalogue metadata from a real GNSS network."""
+    product = gnssio.read(archived("revisions/noaa-ncn.yaml"))
+    assert product.format == "yaml"
+    assert product.data["Name"] == "NOAA Continuously Operating Reference Stations (CORS) Network (NCN)"
+    resource, = product.data["Resources"]
+    assert resource["ARN"] == "arn:aws:s3:::noaa-cors-pds"
+    assert resource["Region"] == "us-east-1"
+
+
+@pytest.mark.parametrize(
+    ("name", "satellites", "stations", "end_second", "first_bias", "last_bias"),
+    [
+        ("COD21730_v3.CLK.Z", 149760, 84891, 30, "0.157157520006E-03", "0.564962405097E-04"),
+        ("COD21730_v3.CLK_05S.Z", 898560, 99291, 55, "0.157157519394E-03", "0.564962642999E-04"),
+    ],
+)
+def test_code_final_clk_304(archived, name, satellites, stations, end_second, first_bias, last_bias):
+    """Read archived 3.04 clocks with extended station IDs and optional sigmas."""
+    source = archived(f"code-clk/{name}")
+    assert gnssio.inspect(source, format="clk").version == "3.04"
+    rows = iter(gnssio.iter_records(source, format="clk"))
+    first = last = next(rows)
+    counts = Counter([first.data_type])
+    for last in rows:
+        counts[last.data_type] += 1
+    assert counts == {"AS": satellites, "AR": stations}
+    assert (first.data_type, first.identifier, first.epoch) == (
+        "AR", "BREW00USA", Epoch(2021, 8, 29, system=TimeSystem.GPS),
+    )
+    assert first.bias_s == Decimal(first_bias)
+    assert first.bias_sigma_s == Decimal("0.178797413977E-10")
+    assert (last.data_type, last.identifier, last.epoch) == (
+        "AS", "R24", Epoch(2021, 8, 29, 23, 59, Decimal(end_second), TimeSystem.GPS),
+    )
+    assert last.bias_s == Decimal(last_bias)
+    assert last.bias_sigma_s is None
+
+
+def test_code_final_sinex_tro_200(archived):
+    """Read CODE nine-character sites and scaled zenith/gradient values."""
+    source = archived("code-tro/COD0OPSFIN_20250420000_01D_01H_TRO.TRO.gz")
+    result = gnssio.read(source)
+    assert (result.version, len(result.records)) == ("2.00", 7623)
+    assert len({row.station for row in result.records}) == 307
+    first, last = result.records[0], result.records[-1]
+    assert (first.station, first.epoch) == (
+        "ABMF00GLP", Epoch(2025, 2, 11, system=TimeSystem.GPS),
+    )
+    assert (last.station, last.epoch) == (
+        "ZIMM00CHE", Epoch(2025, 2, 12, system=TimeSystem.GPS),
+    )
+    assert [(field.name, field.base_value) for field in first.fields] == [
+        ("TROTOT", Decimal("2.4385")),
+        ("STDDEV", Decimal("0.002")),
+        ("TGNTOT", Decimal("-0.000014")),
+        ("STDDEV", Decimal("0.000080")),
+        ("TGETOT", Decimal("-0.000058")),
+        ("STDDEV", Decimal("0.000084")),
+    ]
+
+
+def test_code_rapid_tro_snx_is_sinex(archived):
+    """Use the header to route a TRO.SNX file to the geodetic SINEX reader."""
+    source = archived("code-tro/COD0OPSRAP_20263290000_01D_02H_TRO.SNX")
+    assert gnssio.inspect(source).format == "sinex"
+    result = gnssio.read(source)
+    assert (result.version, len(result.estimates)) == ("2.02", 683)
+    counts = Counter(row.parameter for row in result.estimates)
+    assert (counts["TROTOT"], counts["TGNTOT"], counts["TGETOT"]) == (176, 22, 22)
+    assert "SOLUTION/NORMAL_EQUATION_MATRIX" in {block.name for block in result.blocks}
+
+
+def test_live_igs_ssr_4076_capture(archived):
+    """Decode the observed version-3 CNES messages without altering wire bytes."""
+    source = archived("realtime/pygpsdata-NTRIP-4076.log")
+    messages = gnssio.read(source, format="igs-ssr").messages
+    assert [row.header.subtype for row in messages] == [23, 43, 63, 103, 201, 65, 25, 45, 65, 25, 45]
+    assert {row.header.version_indicator for row in messages} == {3}
+    assert [row.header.constellation for row in messages[:4]] == [
+        "GPS", "GLONASS", "Galileo", "BeiDou",
+    ]
+    first_satellite = messages[0].satellites[0]
+    assert (first_satellite.satellite_id, first_satellite.ephemeris_iod) == (2, 68)
+    assert first_satellite.orbit_rac_m[0] == pytest.approx(-0.4242)
+    assert first_satellite.clock_m_mps_mps2[0] == pytest.approx(-0.1775)
+    first_bias_satellite = messages[6].satellites[0]
+    assert first_bias_satellite.satellite_id == 2
+    assert first_bias_satellite.biases[0].signal_tracking_id == 0
+    assert first_bias_satellite.biases[0].value_m == pytest.approx(-3.32)
+    layer, = messages[4].layers
+    assert (layer.height_km, layer.degree, layer.order) == (450, 12, 12)
+    assert layer.cosine[0] == pytest.approx((0, 0, 35.36))
+    framed = gnssio.read(source, format="rtcm3", use_pyrtcm=False).records
+    assert [row.message_type for row in framed] == [4076] * 11
+    assert tuple(row.decoded for row in framed) == messages

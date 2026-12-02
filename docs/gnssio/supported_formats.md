@@ -8,22 +8,22 @@ not that `read()` returns a lazy object.
 
 | Format / versions | Read | Write | Stream | Validation and evidence | Primary spec / limitations |
 |---|---|---|---|---|---|
-| RINEX OBS 2.x, 3.x, 4.x | Partial | No | Yes | Real 2.10/3.05, synthetic 4.02 precision, events and LLI | [IGS RINEX](https://files.igs.org/pub/data/format/); corrections remain source metadata |
+| RINEX OBS 2.x, 3.x, 4.x | Partial | No | Yes | Real 2.10/3.05 and GFZ 4.00, synthetic 4.02 precision, events and LLI | [IGS RINEX](https://files.igs.org/pub/data/format/); corrections remain source metadata |
 | RINEX NAV 2.x, 3.x, 4.x | Partial | No | Yes | Real 2.00/2.01/2.10/3.04/4.02; mixed seven constellations in 4.02 | [IGS RINEX](https://files.igs.org/pub/data/format/); positional cells preserved, not a named model for every message subtype |
-| RINEX MET 2.x, 3.x, 4.x | Partial | No | Yes | BKG 2.00/3.05 archive days and synthetic 4.x | [IGS RINEX](https://files.igs.org/pub/data/format/); additional revisions and sensor fields not exhaustively checked |
+| RINEX MET 2.x, 3.x, 4.x | Partial | No | Yes | BKG 2.00/3.05 and GFZ 4.00 archive days | [IGS RINEX](https://files.igs.org/pub/data/format/); additional revisions and sensor fields not exhaustively checked |
 | CRINEX 1.0 / 3.0 | Partial | Codec helper | No | Real CRINEX 3 and 2.10 observation round-trip via CRINEX 1 | [RNXCMP](https://terras.gsi.go.jp/ja/crx2rnx.html); optional Hatanaka extra, whole file, RNXCMP 4.1.0 rejects RINEX 4.02 high-precision OBS |
 | SP3-a/c/d | Partial | Yes | Yes | Real c/d numeric cross-check and round trips; SP3-a synthetic | [IGS SP3](https://files.igs.org/pub/data/format/); writer requires parsed header/layout, not arbitrary generated orbits |
-| CLK 3.00 / 3.02 / 3.04 | Partial | No | Yes | Real 3.00; 3.02/3.04 layouts synthetic | [IGS CLK](https://files.igs.org/pub/data/format/); source time scale retained |
+| CLK 3.00 / 3.02 / 3.04 | Partial | No | Yes | Real 3.00, QZSS 3.02 and CODE 3.04 (30 s / 5 s) | [IGS CLK](https://files.igs.org/pub/data/format/); source time scale retained |
 | ANTEX 1.4 / 2.0 | Partial | No | Yes | Real IGS 1.4 and v2 receiver/satellite; CODE/GAIN synthetic | [IGS ANTEX](https://files.igs.org/pub/data/format/); reader only |
 | IONEX 1.0 | Partial | No | Yes | Real CODE TEC/RMS; HEIGHT and missing sentinel tests | [IGS IONEX](https://files.igs.org/pub/data/format/ionex1.pdf); auxiliary DCB raw, no interpolation |
 | IGS ERP v2 | Partial | No | Yes | Real archive and independent numeric comparison | [IGS ERP](https://files.igs.org/pub/data/format/erp.txt); IERS EOP is separate |
 | SINEX 2.02 | Partial | No | No | Real IGS20 estimates and PSD | [IERS SINEX](https://www.iers.org/IERS/EN/Organization/AnalysisCoordinator/SinexFormat/sinex.html); unmodeled blocks are raw |
 | Bias-SINEX 1.00 | Partial | No | No | 33,782 real CAS/CODE record dates, values and units checked independently | [IGS Bias-SINEX](https://files.igs.org/pub/data/format/sinex_bias_100.pdf); OSB/DSB/DCB, no inference of reference conventions or application of discontinuities |
-| SINEX_TRO 1.x / 2.00 | Partial | No | No | Real NGL zenith; 2.00 zenith/slant synthetic | [IGS SINEX_TRO](https://files.igs.org/pub/data/format/sinex_tro_v2.00.pdf); site/covariance blocks raw |
+| SINEX_TRO 1.x / 2.00 | Partial | No | No | Real NGL 1.x zenith and CODE 2.00 zenith/gradients; 2.00 slant synthetic | [IGS SINEX_TRO](https://files.igs.org/pub/data/format/sinex_tro_v2.00.pdf); site/covariance blocks raw |
 | Satellite metadata SINEX 1.10 | Partial | No | No | Real metadata inside 2.02 SINEX envelope | [IGS satellite metadata](https://files.igs.org/pub/station/general/); typed selected blocks; source records preserved |
 | GEO SBAS | Experimental | No | Yes | IGS/CNES format example and synthetic structural tests | [IGS GEO SBAS](https://files.igs.org/pub/data/format/geo_sbas.txt); raw payload, no full-day archive regression or navigation solution |
 | ORBEX draft 0.09 | Partial | No | See parser | WUM real daily ATT and synthetic POS/ATT | [NOAA ORBEX](https://geodesy.noaa.gov/pub/ORBEX/ORBEX009.pdf); not every record layout tested on real products |
-| IGS SSR v1.0 | Partial | No | Yes | RTCM 4076 framing and synthetic payloads | [IGS SSR](https://files.igs.org/pub/data/format/igs_ssr_v1.pdf); see [message coverage](rtcm.md) |
+| IGS SSR v1.0 | Partial | No | Yes | Real CNES 4076: eight IDF001=3 subtypes; additional synthetic payloads | [IGS SSR](https://files.igs.org/pub/data/format/igs_ssr_v1.pdf); see [message coverage](rtcm.md) |
 | RTCM 3/MSM1–7/RTCM SSR | Partial | No | Yes | Real RTCM3 transport and some native station records compared | [RTCM](https://www.rtcm.org/); 1005/1006/4076 native, optional adapter for many bodies, coverage by ID in [message coverage](rtcm.md) |
 | RTCM 2.x | Partial | No | Yes | Real stream in recovery mode; strict parity and synthetic checks | [RTCM](https://www.rtcm.org/); 1/3/9 native, others raw |
 | BINEX | Experimental | No | Yes | GSI receiver capture plus synthetic endian/CRC fixtures | [EarthScope BINEX](https://www.unavco.org/data/gps-gnss/data-formats/binex/binex.html); forward regular CRC records, selected prefixes; observation/navigation bodies raw |
@@ -31,7 +31,7 @@ not that `read()` returns a lazy object.
 | IGS site log v2.0 | Partial | No | No | Four real station logs | [IGS site log instructions](https://files.igs.org/pub/station/general/sitelog_instr_v2.0.txt); no station DB reconciliation |
 | GeodesyML XML | Experimental | No | No | Official MOBS 0.5 example; optional caller-supplied XSD | [GeodesyML](https://github.com/International-GNSS-Service/GeodesyML); external entities disabled, no embedded schema bundle |
 | IGS SUM v2.0 | Partial | No | No | Real final orbit weekly summary | [IGS product reports](https://files.igs.org/pub/mail/igsreport/); raw quantitative tables with parsed report structure |
-| JSON/YAML product metadata | Partial | No | No | Real IGS Network JSON; synthetic YAML and malformed cases | Generic JSON/YAML, not domain schema validation; optional PyYAML for YAML |
+| JSON/YAML product metadata | Partial | No | No | Real IGS Network JSON and NOAA CORS catalogue YAML; malformed cases synthetic | Generic JSON/YAML, not domain schema validation; optional PyYAML for YAML |
 | IGS v2.2 filename / legacy week-day | Partial | No | N/A | Actual-style agency names and station, nominal cadence, date validation | [IGS v2.2 names](https://files.igs.org/pub/resource/guidelines/Guidelines_for_Long_Product_Filenames_in_the_IGS_v2.2_EN.pdf); does not validate every catalog code combination; legacy not all campaigns |
 | BLQ | Partial | No | See parser | Onsala official sample and synthetic cases | [Onsala ocean loading](https://holt.oso.chalmers.se/loading/); coefficients, no tide computation |
 | VMF1 / VMF3 | Partial | No | See parser | Real VMF1/VMF3 grids; VMF3 station synthetic | [TU Wien products](https://vmf.geo.tuwien.ac.at/products.html); not all grid/station variants |

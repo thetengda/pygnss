@@ -20,6 +20,9 @@ _KINDS = {
 }
 SUPPORTED_SUBTYPES = frozenset(start + kind for start in _SYSTEMS for kind in _KINDS) | {201}
 
+# IDF001 is subtype-specific. These version-3 layouts are verified on a CNES capture.
+_CNES_V3_SUBTYPES = frozenset({23, 25, 43, 45, 63, 65, 103, 201})
+
 
 @dataclass(frozen=True, slots=True)
 class IgsSsrHeader:
@@ -208,13 +211,19 @@ def decode_igs_ssr(payload: bytes, *, experimental_v0: bool = True) -> IgsSsrMes
     """Decode IGS 4076 payload. Unknown versions/subtypes are not guessed.
 
     Version indicator zero denotes experimental, commonly encountered layouts.
-    Disable it with experimental_v0=False when only documented V1 is desired.
+    Disable experimental layouts with experimental_v0=False.
+    Version 3 is accepted only for the subtypes checked against a real capture.
     """
     bits = BitReader(payload)
     if bits.uint(12) != 4076:
         raise ParseError("IGS SSR requires RTCM message 4076")
     version, subtype = bits.uint(3), bits.uint(8)
-    if version != 1 and not (version == 0 and experimental_v0):
+    known_layout = (
+        version == 1
+        or (version == 0 and experimental_v0)
+        or (version == 3 and subtype in _CNES_V3_SUBTYPES)
+    )
+    if not known_layout:
         raise UnsupportedFormatError(f"Unsupported IGS SSR version indicator {version}")
     if subtype not in SUPPORTED_SUBTYPES:
         raise UnsupportedFormatError(f"Unsupported IGS SSR subtype IM{subtype:03d}")
