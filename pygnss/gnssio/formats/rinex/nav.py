@@ -127,8 +127,10 @@ def _iter_modern(lines: Lines):
                     raise ValueError(f"truncated or invalid EPH {src}/{message}")
                 yield _eph(src, message, subtype, rows, header_line=marker)
             elif kind in {"STO", "EOP", "ION"}:
-                min_lines = {"STO": 2, "EOP": 3, "ION": 2}
-                if len(rows) < min_lines[kind]:
+                if (kind, src[0], message, subtype) == ("ION", "R", "LXOC", None):
+                    if len(rows) != 1:
+                        raise ValueError("GLONASS LXOC ION requires one payload line")
+                elif len(rows) < {"STO": 2, "EOP": 3, "ION": 2}[kind]:
                     raise ValueError(f"truncated {kind} payload")
                 system = _NAV_SYSTEMS[src[0]]
                 fields0 = rows[0][:23].split()

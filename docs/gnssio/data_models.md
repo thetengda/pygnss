@@ -42,7 +42,7 @@ evaluation is performed. The positions and numeric values in the original
 
 Named EPH layouts cover GPS/QZSS LNAV, CNAV and CNV2; Galileo INAV and FNAV;
 GLONASS FDMA, L1OC and L3OC; BeiDou D1, D2 and CNV1/2/3; NavIC LNAV and
-L1NV; and SBAS. Known STO/EOP and Klobuchar, NeQuick and BDGIM ION layouts
-are also named. GPS CNV2, GLONASS L1OC/L3OC and NavIC L1NV are not present
-in the current mixed real archive. Unknown layouts, incompatible row counts
+L1NV; and SBAS. Known STO/EOP and Klobuchar, NeQuick, BDGIM and GLONASS LXOC ION
+layouts are also named. GPS CNV2, GLONASS L1OC/L3OC and NavIC L1NV ephemerides,
+and GLONASS LXOC ionosphere coefficients are not present in the current mixed real archive. Unknown layouts, incompatible row counts
 and RINEX 2/3 records return an empty named view.

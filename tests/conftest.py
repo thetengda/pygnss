@@ -35,6 +35,8 @@ def pytest_configure(config):
             "Run python tests/data/fetch.py first. Missing archive fixtures:\n"
             + "\n".join(sorted(missing))
         )
+    if config.getoption("--real-data"):
+        config.pluginmanager.register(_StrictArchiveReports())
     incomplete = {path.split("/")[0] for path in missing}
     for key, name in ENVIRONMENT.items():
         if name.split("/")[0] not in incomplete and (ARCHIVES / name).exists():
@@ -52,10 +54,22 @@ def archived():
     return locate
 
 
-def pytest_sessionfinish(session, exitstatus):
-    """Do not allow optional dependencies or missing data to silently skip strict tests."""
-    if not session.config.getoption("--real-data") or exitstatus:
-        return
-    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
-    if reporter and reporter.stats.get("skipped"):
-        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+class _StrictArchiveReports:
+    """Reject actual skips without depending on the terminal reporter."""
+
+    def __init__(self):
+        self.skipped = False
+
+    def pytest_collectreport(self, report):
+        """Count modules skipped during collection."""
+        self.skipped |= report.skipped
+
+    def pytest_runtest_logreport(self, report):
+        """Count test skips but not expected failures."""
+        if report.skipped and not hasattr(report, "wasxfail"):
+            self.skipped = True
+
+    def pytest_sessionfinish(self, session, exitstatus):
+        """Fail strict runs with skips without overriding another nonzero exit."""
+        if self.skipped and exitstatus == pytest.ExitCode.OK:
+            session.exitstatus = pytest.ExitCode.TESTS_FAILED

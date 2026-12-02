@@ -179,3 +179,30 @@ def test_clk_200_can_be_read_but_not_written():
     with pytest.raises(UnsupportedFormatError, match="2.00"):
         gnssio.write(data, out, format="clk")
     assert out.getvalue() == ""
+
+
+@pytest.mark.parametrize("version", ["3.00", "3.02", "3.04"])
+def test_clk_full_width_negative_continuation(version):
+    """Accept native and historical layouts; write the revision's fixed columns."""
+    from pygnss import gnssio
+
+    identifier = "AREQ00PER" if version == "3.04" else "AREQ"
+    first = f"AR {identifier} 1994 07 14 20 59  0.000000  6   -0.125000000000E+00 0"
+    continuation = (
+        "-1.250000000000E-02 -1.250000000000E-03 -1.250000000000E-04 -1.250000000000E-05"
+    )
+    canonical = "   " + continuation.replace(" ", "  ") if version == "3.04" else continuation
+    assert len(canonical) == (85 if version == "3.04" else 79)
+    for row in (canonical, continuation, " " + continuation):
+        data = gnssio.read(StringIO(_clock(version, [first, row], types="1 AR")))
+        record, = data.records
+        assert record.rate_s_per_s == Decimal("-0.0125")
+        assert record.acceleration_sigma_per_s == Decimal("-0.0000125")
+        out = StringIO()
+        gnssio.write(data, out, format="clk")
+        first_out, continuation_out = out.getvalue().splitlines()[-2:]
+        assert continuation_out == canonical
+        if version == "3.04":
+            assert first_out[45:64] == "-1.250000000000E-01"
+            assert first_out[64:66] == "  "
+            assert first_out[66:85] == " 0.000000000000E+00"

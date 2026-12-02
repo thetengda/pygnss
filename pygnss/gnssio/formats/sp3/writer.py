@@ -5,9 +5,10 @@ from __future__ import annotations
 import gzip
 from decimal import Decimal
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import TextIO
 
-from ...core.exceptions import ParseError
+from ...core.exceptions import ParseError, UnsupportedFormatError
 from ...core.provenance import writer_software
 from .reader import Sp3Data, Sp3Record
 
@@ -98,14 +99,23 @@ class Sp3Writer:
 
     @classmethod
     def write(cls, data: Sp3Data, destination: str | Path | TextIO) -> None:
-        """Write to an ASCII or gzip path, or to an open text stream without closing it."""
+        """Write an ASCII or gzip path atomically, or write to an open text stream."""
         if hasattr(destination, "write"):
             cls.serialize(data, destination)  # type: ignore[arg-type]
             return
         path = Path(destination)
-        opener = gzip.open if path.suffix.lower() == ".gz" else open
-        with opener(path, "wt", encoding="ascii", newline="\n") as stream:
-            cls.serialize(data, stream)
+        suffix = path.suffix.lower()
+        if suffix in {".z", ".zip", ".bz2", ".xz"}:
+            raise UnsupportedFormatError("SP3 writer supports only plain text or gzip")
+        with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+            staged = Path(temp.name)
+        try:
+            opener = gzip.open if suffix == ".gz" else open
+            with opener(staged, "wt", encoding="ascii", newline="\n") as stream:
+                cls.serialize(data, stream)
+            staged.replace(path)
+        finally:
+            staged.unlink(missing_ok=True)
 
     @staticmethod
     def serialize(data: Sp3Data, stream: TextIO) -> None:

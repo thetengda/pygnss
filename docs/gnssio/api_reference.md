@@ -32,9 +32,19 @@ open text stream (supply `format="clk"` for an unnamed stream). The writer keeps
 the original header entries, record order and time system; it does not generate a
 header, change revisions, or convert time systems. Number fields are regenerated,
 not copied as bytes. Edits must fit exactly, and optional quantities must form a
-contiguous prefix after the bias. For a path, validation failures leave any
+contiguous prefix after the bias. The writer uses revision-specific fixed columns,
+including the wider value spacing and continuation indentation of CLK 3.04.
+For a path, validation failures leave any
 existing destination intact. For a caller-owned stream, a failure can leave
 partially written output; the stream remains open.
+
+## Write SP3
+
+SP3-a/c/d can be written as plain ASCII, gzip, or to an open text stream.
+For a path, the writer replaces the destination only after successful serialization;
+a validation or encoding failure leaves any existing destination intact. Unsupported
+archive suffixes such as `.sp3.zip` are rejected. A caller-owned stream remains open
+and can contain partial output if serialization fails.
 
 ## Writer provenance
 

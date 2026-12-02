@@ -130,3 +130,32 @@ def test_sp3_c_full_header_keeps_every_original_comment():
     out = StringIO()
     Sp3Writer.write(before, out)
     assert Sp3Reader.parse(StringIO(out.getvalue())) == before
+
+
+@pytest.mark.parametrize("suffix", [".sp3", ".sp3.gz"])
+def test_sp3_failed_write_preserves_destination(tmp_path, suffix):
+    """A late validation error must not replace an existing path."""
+    from pygnss import gnssio
+
+    data = gnssio.read(StringIO(sp3_fixture("c")))
+    epoch, = data.epochs
+    record, = epoch.records
+    bad = replace(data, epochs=(replace(epoch, records=(replace(record, satellite="G99"),)),))
+    path = tmp_path / ("existing" + suffix)
+    path.write_bytes(b"original data")
+    with pytest.raises(ParseError, match="disagrees"):
+        gnssio.write(bad, path)
+    assert path.read_bytes() == b"original data"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("compression", [".zip", ".Z", ".bz2", ".xz"])
+def test_sp3_rejects_unsupported_output_compression(tmp_path, compression):
+    """Do not publish plain bytes under an unsupported archive extension."""
+    from pygnss import gnssio
+
+    data = gnssio.read(StringIO(sp3_fixture("c")))
+    path = tmp_path / ("output.sp3" + compression)
+    with pytest.raises(UnsupportedFormatError, match="only plain text or gzip"):
+        gnssio.write(data, path, format="sp3")
+    assert not path.exists()

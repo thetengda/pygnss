@@ -161,9 +161,11 @@ def _records(
                 raise ValueError("value count or first-line CLK field count is invalid")
             if count > 2:
                 _, continuation = next(lines, (0, ""))
-                if not continuation or not continuation[0].isspace():
+                # The first E19.12 value may fill its field from column one.
+                extra = continuation.split()
+                if not extra:
                     raise ValueError("missing CLK continuation line")
-                values.extend(continuation.split())
+                values.extend(extra)
                 if len(values) != count:
                     raise ValueError("incomplete CLK continuation line")
             yield ClockRecord(kind, identifier, epoch, *(_dec(value) for value in values))

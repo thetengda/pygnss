@@ -51,14 +51,17 @@ def _record_lines(record: ClockRecord, width: int) -> tuple[str, ...]:
     if not fields or any(value is None for value in values[:len(fields)]):
         raise ParseError("CLK quantities cannot omit a value before a later field")
 
+    # CLK 3.04 widens value separators and indents the continuation.
+    separator = "  " if width == 9 else " "
+    indent = "   " if width == 9 else ""
     first = (
         f"{record.data_type} {identifier:<{width}} {e.year:04d}"
         f" {e.month:02d} {e.day:02d} {e.hour:02d} {e.minute:02d}{seconds}"
-        f"{len(fields):3d}   " + " ".join(fields[:2]) + "\n"
+        f"{len(fields):3d}   " + separator.join(fields[:2]) + "\n"
     )
     if len(fields) <= 2:
         return (first,)
-    return first, " " + " ".join(fields[2:]) + "\n"
+    return first, indent + separator.join(fields[2:]) + "\n"
 
 
 class ClockWriter:

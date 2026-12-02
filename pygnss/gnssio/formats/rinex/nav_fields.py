@@ -123,6 +123,7 @@ _ION = {
     ("C", "CNVX", None): _BDGIM,
     ("I", "LNAV", None): _KLOBUCHAR,
     ("E", "IFNV", None): _NEQUICK_G,
+    ("R", "LXOC", None): ("c_a c_f107 c_ap",),
     **{("J", message, area): _KLOBUCHAR
        for message in ("LNAV", "CNVX") for area in (None, "WIDE", "JAPN")},
     ("I", "L1NV", "KLOB"): (

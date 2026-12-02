@@ -302,3 +302,22 @@ def test_rinex4_navigation_layouts_not_in_archive(source, message, rows, name, v
     record, = RinexReader.parse(StringIO(nav)).navigation
     field = next(field for field in record.named_fields if field.name == name)
     assert (field.value, field.unit) == (value, unit)
+
+
+def test_rinex402_glonass_cdma_ionosphere_has_one_payload_row():
+    """Table A40 puts all three LXOC coefficients on the epoch line."""
+    from pygnss import gnssio
+
+    payload = "    2025 01 01 00 00 00 1.250000000000E+00-2.500000000000E+00 3.750000000000E+00"
+    source = (
+        hdr("4.02", "N", "M") + h("", "END OF HEADER")
+        + "> ION R26 LXOC\n" + payload + "\n> NEW G01 TEST\nopaque payload\n"
+    )
+    ion, other = gnssio.read(StringIO(source)).navigation
+    assert ion.raw_lines == ("> ION R26 LXOC", payload)
+    assert ion.orbit_lines == ()
+    assert {f.name: (f.value, f.unit) for f in ion.named_fields} == {
+        "c_a": (1.25, None), "c_f107": (-2.5, None), "c_ap": (3.75, None),
+    }
+    assert other.raw_lines[-1] == "opaque payload"
+    assert tuple(gnssio.iter_records(StringIO(source))) == (ion, other)
