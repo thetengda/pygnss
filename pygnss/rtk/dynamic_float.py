@@ -7,6 +7,7 @@ from math import isfinite
 from pygnss.backend.wls import WeakGeometryError, weighted_least_squares
 
 from ._float_filter import FloatSolution, _FloatFilter
+from .code_quality import CodeQualityDecision, _screen_code
 from .engine import Ecef
 
 
@@ -43,11 +44,18 @@ class DynamicFloatSolution(FloatSolution):
     doppler_checks gives (satellite, status) for modeled phase links.
     'consistent' means both receiver tests passed; 'slip' is a Doppler
     arc break at either receiver. Other links are 'unverified'.
+    code_quality describes optional prefit screening; None means off
+    or not applicable (including startup and insufficient code links).
+    With code QC on, code_anchor_age_s is GPST seconds since the last
+    accepted code update or WLS seed. 'phase_only' uses a recent anchor
+    without fresh code; 'stale_code' withholds position and velocity.
     """
 
     velocity_ecef_mps: Ecef | None = None
     velocity_covariance_m2_s2: tuple[tuple[float, ...], ...] = ()
     doppler_checks: tuple[tuple[str, str], ...] = ()
+    code_quality: CodeQualityDecision | None = None
+    code_anchor_age_s: float | None = None
 
 
 class DynamicFloat(_FloatFilter):
@@ -56,12 +64,18 @@ class DynamicFloat(_FloatFilter):
     _motion_size = 6
     _detect_phase_jumps = False
 
-    def __init__(self, base_ecef: Ecef, *, dynamics=DEFAULT_DYNAMICS, max_gap_s=45.0):
+    def __init__(
+        self, base_ecef: Ecef, *, dynamics=DEFAULT_DYNAMICS, max_gap_s=45.0, code_quality=None
+    ):
         """Set the fixed base, motion model and maximum uninterrupted phase gap."""
         super().__init__(base_ecef, max_gap_s=max_gap_s)
         self.dynamics = dynamics
         self.max_prediction = Decimal(str(dynamics.max_prediction_s))
         self.last_measurement = None
+        self.code_quality = code_quality
+        self.code_decision = None
+        self._last_code_anchor = None
+        self._accepted_code = False
 
     def _seed_motion(self, code):
         """Initialize position from code WLS, V=0, P_vv=sigma_v^2 I.
@@ -70,6 +84,7 @@ class DynamicFloat(_FloatFilter):
         cross-covariances are zero. The velocity seed is not a measurement.
         """
         super()._seed_motion(code)
+        self._accepted_code = True
         self.x.extend([0.0] * 3)
         variance = self.dynamics.initial_velocity_sigma_mps**2
         self.p = [row + [0.0] * 3 for row in self.p] + [
@@ -95,6 +110,7 @@ class DynamicFloat(_FloatFilter):
             self.x = self.p = None
             self.arc.clear()
             self.ref, self.ids = None, ()
+            self._last_code_anchor = None
             return
         dt = float(instant - self.last_time)
         q = self.dynamics.acceleration_psd_m2_s3
@@ -135,8 +151,26 @@ class DynamicFloat(_FloatFilter):
             return False
         return True
 
+    def _code_batch(self, links):
+        """Apply the configured prefit pseudorange policy, not a phase gate."""
+        if self.code_quality is None:
+            return super()._code_batch(links)
+        batch, self.code_decision = _screen_code(
+            self.code_quality, links, self.p, self._batch, self._accept_batch
+        )
+        self._accepted_code = batch is not None
+        return batch
+
     def step(self, epoch, observations, *, initial_ecef=None, reset=False) -> DynamicFloatSolution:
-        """Propagate and update one GPST epoch; label prediction-only output separately."""
+        """Update one epoch and report only fresh code-anchored QC solutions.
+
+        The anchor age is t - t_code in GPST seconds, where t_code is the
+        latest accepted code update or WLS seed. With QC enabled, withhold
+        coordinates when age > max_prediction_s; keep updating surviving
+        phase arcs internally so fresh accepted code can recover the track.
+        """
+        self.code_decision = None
+        self._accepted_code = False
         observations = tuple(observations)
         result = super().step(epoch, observations, initial_ecef=initial_ecef, reset=reset)
         checks = tuple(
@@ -155,16 +189,30 @@ class DynamicFloat(_FloatFilter):
         )
         if result.status in ("float", "code_update"):
             self.last_measurement = self.last_time
+        status = result.status
+        age = None
+        publish = result.ecef_m is not None
+        if self.code_quality is not None:
+            if self._accepted_code:
+                self._last_code_anchor = self.last_time
+            if self._last_code_anchor is not None:
+                age = self.last_time - self._last_code_anchor
+                if publish and age > self.max_prediction:
+                    status, publish = "stale_code", False
+                elif status == "float" and not self._accepted_code:
+                    status = "phase_only"
         return DynamicFloatSolution(
             result.epoch,
-            result.status,
-            result.ecef_m,
+            status,
+            result.ecef_m if publish else None,
             result.reference_satellite,
             result.phase_satellites,
             result.new_arcs,
             result.phase_residuals,
-            result.position_covariance_m2,
-            tuple(self.x[3:6]) if result.ecef_m is not None else None,
-            tuple(tuple(row[3:6]) for row in self.p[3:6]) if result.ecef_m is not None else (),
+            result.position_covariance_m2 if publish else (),
+            tuple(self.x[3:6]) if publish else None,
+            tuple(tuple(row[3:6]) for row in self.p[3:6]) if publish else (),
             checks,
+            self.code_decision,
+            float(age) if age is not None else None,
         )

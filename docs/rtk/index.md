@@ -205,9 +205,40 @@ weights use the most recent measurement-updated position.
   See [GREAT replay and limitations](great-dynamic-float.md#doppler-cycle-slip-check)
   before enabling it.
 - This first implementation has no AR, fix-and-hold, backward smoothing,
-  robust fault exclusion, dual-frequency ionosphere handling or independent
+  phase fault exclusion, dual-frequency ionosphere handling or independent
   velocity observations. Use the position error, not just the output
   status, to evaluate results.
 
 See the [GREAT dynamic float experiment](great-dynamic-float.md) for
 matched-epoch short-baseline results, limitations and replay commands.
+
+
+### Optional pseudorange quality control
+
+Use `run_dynamic_float(..., code_quality=CodeQualityConfig(method="huber"))`
+for one-pass pseudorange downweighting or use `method="fde"` for a
+single-satellite detection/exclusion experiment. The default, `None`,
+does not apply either policy. Neither changes the phase model, retires
+ambiguities or screens the independent code WLS startup/restart.
+
+Scores use the predicted innovation covariance `S = H P^- H^T + R`
+and one trial fault pattern `a` per satellite, including the reference.
+The score is `z = a^T S^-1 v / sqrt(a^T S^-1 a)` with observed-minus-modeled
+innovation `v` in meters. Huber uses `w = min(1, 2.5/abs(z))` and rebuilds
+the full double-difference covariance after inflating each affected
+single-difference variance by `1/w`. FDE needs `|z| > 3.5`, a margin of
+at least 0.5 over the runner-up, and at least four satellites, usable
+geometry and consistent scores in the retained batch. The reduced NIS
+must improve and be at most 3 per measurement. Unresolved rejected
+code updates do not block a usable phase update. Nonrepresentable
+Huber weights or inflated covariance reject only the code batch.
+
+When code QC is on, the solution reports `code_anchor_age_s`, elapsed GPST
+seconds since the last accepted code update or WLS seed. A carrier update
+without accepted code is labeled `phase_only` while the anchor is within
+`DynamicConfig.max_prediction_s`. Beyond that limit the solver returns
+`stale_code` without position, velocity or their covariances, while tracking
+phase internally. A newly accepted code update can resume output without
+discarding surviving phase arcs. The ordinary no-measurement timeout
+still requires a fresh WLS seed. This age gate does not validate the
+startup/restart WLS, detect biased accepted code, or guarantee integrity.

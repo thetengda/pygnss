@@ -7,6 +7,7 @@ from math import dist, isfinite, sqrt
 import pytest
 from test_rtk_static_float import BASE, SAT, _range, _time
 
+from pygnss.rtk import CodeQualityConfig
 from pygnss.rtk.dynamic_float import DynamicConfig, DynamicFloat
 from pygnss.rtk.engine import CodeLink
 from pygnss.rtk.static_float import PhaseLink
@@ -131,6 +132,7 @@ def test_dynamic_prediction_overflow_leaves_previous_epoch_intact():
         solver.step(_time(2), ())
     assert solver.step(_time(1), ()) == control.step(_time(1), ())
 
+
 def test_dynamic_full_rank_code_updates_extend_prediction():
     """A valid code-only position update sustains the track beyond the seed timeout."""
     solver = DynamicFloat(BASE, dynamics=DynamicConfig(max_prediction_s=3.0))
@@ -152,3 +154,146 @@ def test_dynamic_large_finite_process_covariance_avoids_intermediate_overflow():
     assert predicted.status == "prediction"
     assert isfinite(predicted.position_covariance_m2[0][0])
     assert predicted.position_covariance_m2[0][0] == pytest.approx(6.510416666666666e307)
+
+
+@pytest.mark.parametrize("satellite", ["G01", "G03"])
+def test_dynamic_fde_isolates_code_fault_even_on_reference(satellite):
+    """A fault in code must not retire any carrier arcs or pollute the position."""
+    solver = DynamicFloat(BASE, code_quality=CodeQualityConfig(method="fde"))
+    for t in range(12):
+        solver.step(_time(t), _moving_links(t))
+    links = _code_fault(_moving_links(12), satellite, 35)
+    result = solver.step(_time(12), links)
+    assert result.code_quality.excluded_satellite == satellite
+    assert result.code_quality.action == "excluded"
+    assert dict(result.code_quality.applied_weights) == {
+        link.code.satellite: 1.0 for link in links if link.code.satellite != satellite
+    }
+    assert result.new_arcs == ()
+    assert result.status == "float"
+    assert satellite in result.phase_satellites
+    assert dist(result.ecef_m, _trajectory(12)) < 0.1
+
+
+def _code_fault(links, satellite, meters):
+    """Add a rover-only code gross error in meters without touching phase."""
+    return [
+        replace(link, code=replace(link.code, rover_code_m=link.code.rover_code_m + meters))
+        if link.code.satellite == satellite
+        else link
+        for link in links
+    ]
+
+
+def test_dynamic_huber_downweights_reference_in_code_only():
+    """Soft-weighting a code fault reduces its effect and does not change phase arcs."""
+    normal = DynamicFloat(BASE)
+    robust = DynamicFloat(BASE, code_quality=CodeQualityConfig(method="huber"))
+    for t in range(12):
+        a = normal.step(_time(t), _moving_links(t))
+        b = robust.step(_time(t), _moving_links(t))
+        assert a.ecef_m == b.ecef_m
+    links = _code_fault(_moving_links(12), "G01", 20)
+    a = normal.step(_time(12), links)
+    b = robust.step(_time(12), links)
+    d = b.code_quality
+    assert d.action == "downweighted"
+    assert d.reference_satellite == "G01"
+    assert min(d.downweighted, key=lambda item: item[1])[0] == "G01"
+    assert d.excluded_satellite is None
+    assert dict(d.applied_weights)["G01"] == dict(d.downweighted)["G01"]
+    assert b.new_arcs == a.new_arcs == ()
+    assert b.phase_satellites == a.phase_satellites
+    assert dist(b.ecef_m, _trajectory(12)) < dist(a.ecef_m, _trajectory(12)) / 5
+
+
+def test_dynamic_fde_refuses_to_drop_fourth_code_satellite():
+    """When four code links cannot support exclusion, return a prediction."""
+    solver = DynamicFloat(BASE, code_quality=CodeQualityConfig(method="fde"))
+    for t in range(12):
+        solver.step(_time(t), _moving_links(t))
+    links = _code_fault(_moving_links(12, phase=False, drop=(5, 6)), "G03", 25)
+    result = solver.step(_time(12), links)
+    assert result.status == "prediction"
+    assert result.code_quality.action == "rejected_unresolved"
+    assert result.code_quality.excluded_satellite is None
+    assert result.code_quality.applied_weights == ()
+    assert dist(result.ecef_m, _trajectory(12)) < 0.1
+
+
+def test_dynamic_code_quality_scores_do_not_depend_on_dd_reference():
+    """Changing only the pivot changes neither physical satellite scores nor posterior."""
+    a = DynamicFloat(BASE, code_quality=CodeQualityConfig())
+    b = DynamicFloat(BASE, code_quality=CodeQualityConfig())
+    swap = {"G01": "G02", "G02": "G01"}
+
+    def rename(links, *, swapped):
+        return [
+            replace(
+                link,
+                code=replace(
+                    link.code,
+                    sd_variance_m2=0.1,
+                    satellite=swap.get(link.code.satellite, link.code.satellite)
+                    if swapped
+                    else link.code.satellite,
+                ),
+            )
+            for link in links
+        ]
+
+    for t in range(9):
+        links = _moving_links(t, phase=False)
+        if t == 8:
+            links = _code_fault(links, "G01", 8)
+        x = a.step(_time(t), rename(links, swapped=False))
+        y = b.step(_time(t), rename(links, swapped=True))
+    assert x.code_quality.action == y.code_quality.action == "downweighted"
+    assert x.code_quality.reference_satellite == y.code_quality.reference_satellite == "G01"
+    assert x.code_quality.nis == pytest.approx(y.code_quality.nis, abs=1e-5)
+    assert dict(x.code_quality.scores) == pytest.approx(
+        {swap.get(i, i): z for i, z in y.code_quality.scores}, abs=1e-6
+    )
+    assert x.ecef_m == pytest.approx(y.ecef_m, rel=0, abs=1e-6)
+
+
+def test_dynamic_fde_phase_only_expires_code_anchor_and_recovers():
+    """Phase updates do not indefinitely renew the pseudorange anchor."""
+    solver = DynamicFloat(
+        BASE,
+        dynamics=DynamicConfig(max_prediction_s=2),
+        code_quality=CodeQualityConfig(method="fde"),
+    )
+    for t in range(12):
+        solver.step(_time(t), _moving_links(t))
+
+    for t in range(12, 19):
+        bad = _code_fault(_moving_links(t, drop=(5, 6)), "G01", 35)
+        result = solver.step(_time(t), bad)
+        assert result.code_quality.action == "rejected_unresolved"
+        assert result.code_anchor_age_s == t - 11
+        assert result.status == ("phase_only" if t <= 13 else "stale_code")
+        assert (result.ecef_m is not None) == (t <= 13)
+        if t > 13:
+            assert result.velocity_ecef_mps is None
+            assert result.position_covariance_m2 == ()
+
+    recovered = solver.step(_time(19), _moving_links(19, drop=(5, 6)))
+    assert recovered.status == "float"
+    assert recovered.code_anchor_age_s == 0
+    assert recovered.new_arcs == ()
+    assert dist(recovered.ecef_m, _trajectory(19)) < 0.1
+
+
+def test_dynamic_huber_unrepresentable_weights_reject_code_and_continue():
+    """Unrepresentable robust weights cannot interrupt the phase track."""
+    solver = DynamicFloat(BASE, code_quality=CodeQualityConfig(huber_cutoff=5e-324))
+    solver.step(_time(0), _moving_links(0))
+    result = solver.step(_time(1), _code_fault(_moving_links(1), "G01", 35))
+    assert result.code_quality.action == "rejected_numerical"
+    assert result.code_quality.applied_weights == ()
+    assert result.status == "phase_only"
+    assert result.new_arcs == ()
+    next_result = solver.step(_time(2), _moving_links(2))
+    assert next_result.ecef_m is not None
+    assert next_result.new_arcs == ()

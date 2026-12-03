@@ -9,7 +9,14 @@ from math import cos, dist, hypot, radians, sin, sqrt
 from pathlib import Path
 from statistics import mean, quantiles
 
-from pygnss.rtk import CodeConfig, DopplerSlipConfig, DynamicConfig, run_dynamic_float, run_rinex
+from pygnss.rtk import (
+    CodeConfig,
+    CodeQualityConfig,
+    DopplerSlipConfig,
+    DynamicConfig,
+    run_dynamic_float,
+    run_rinex,
+)
 
 DATE = (2020, 12, 16)
 START, END = 7 * 3600, 8 * 3600 + 50 * 60
@@ -199,6 +206,7 @@ def main():
     )
     slip.add_argument("--no-doppler-slip", dest="doppler_slip", action="store_false")
     parser.set_defaults(doppler_slip=False)
+    parser.add_argument("--code-quality", choices=("off", "huber", "fde"), default="off")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     if args.campus:
@@ -230,6 +238,9 @@ def main():
             config=cfg,
             dynamics=DynamicConfig(acceleration_psd_m2_s3=args.acceleration_psd),
             doppler_slip=DopplerSlipConfig() if args.doppler_slip else None,
+            code_quality=None
+            if args.code_quality == "off"
+            else CodeQualityConfig(method=args.code_quality),
         ),
         "independent_code": run_rinex(*paths, base_ecef=base, config=cfg),
     }
@@ -247,6 +258,57 @@ def main():
         "DD link checks",
         Counter(
             status for result in controls["dynamic_float"] for _, status in result.doppler_checks
+        ),
+    )
+    with (args.output / "code_quality.csv").open("w", newline="", encoding="ascii") as f:
+        writer = csv.writer(f)
+        writer.writerow(
+            (
+                "gpst_sod",
+                "phase_count",
+                "solution_status",
+                "action",
+                "reference",
+                "nis",
+                "excluded",
+                "satellite",
+                "score",
+                "code_anchor_age_s",
+                "used",
+                "proposed_weight",
+                "applied_weight",
+            )
+        )
+        for result in controls["dynamic_float"]:
+            d = result.code_quality
+            if d is None:
+                continue
+            e = result.epoch
+            t = e.hour * 3600 + e.minute * 60 + e.second
+            proposed = dict(d.downweighted)
+            applied = dict(d.applied_weights)
+            for sat, score in d.scores or (("", None),):
+                writer.writerow(
+                    (
+                        t,
+                        len(result.phase_satellites),
+                        result.status,
+                        d.action,
+                        d.reference_satellite,
+                        d.nis,
+                        d.excluded_satellite,
+                        sat,
+                        score,
+                        result.code_anchor_age_s,
+                        int(sat in applied) if sat else None,
+                        proposed.get(sat),
+                        applied.get(sat, 0.0) if sat else None,
+                    )
+                )
+    print(
+        "Code quality",
+        Counter(
+            r.code_quality.action for r in controls["dynamic_float"] if r.code_quality is not None
         ),
     )
     aligned = {key: _evaluate(results, reference) for key, results in controls.items()}

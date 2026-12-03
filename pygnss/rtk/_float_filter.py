@@ -236,6 +236,12 @@ class _FloatFilter:
         """Preserve static measurement admission by satellite count."""
         return True
 
+    def _code_batch(self, links):
+        """Build one prior-linearized DD code batch, or reject its geometry."""
+        ref = min(links, key=lambda sat: (links[sat].code.sd_variance_m2, sat))
+        h, rows, r = self._batch(links, ref, carrier=False)
+        return (h, rows, r) if self._accept_batch(h, r) else None
+
     def step(self, epoch: Epoch, observations, *, initial_ecef=None, reset=False) -> FloatSolution:
         """Run one forward GPST epoch; seed from code WLS then update with code and phase.
 
@@ -272,13 +278,11 @@ class _FloatFilter:
         ref = self._rebase(usable)
         self.last_time = instant
 
-        code_update = False
-        if not seed and len(links) >= 4:
-            code_ref = min(links, key=lambda sat: (links[sat].code.sd_variance_m2, sat))
-            h, rows, r = self._batch(links, code_ref, carrier=False)
-            code_update = self._accept_batch(h, r)
-            if code_update:
-                self.x, self.p = update(self.x, self.p, h, [v.residual_m for v in rows], r)
+        batch = self._code_batch(links) if not seed and len(links) >= 4 else None
+        code_update = batch is not None
+        if code_update:
+            h, rows, r = batch
+            self.x, self.p = update(self.x, self.p, h, [v.residual_m for v in rows], r)
         rows = ()
         status = "code_update" if code_update or seed else "prediction"
         if len(usable) >= 4:

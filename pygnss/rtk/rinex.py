@@ -8,6 +8,7 @@ from pygnss.frontend.gps import GPS_L1_WAVELENGTH_M, C, GpsLnav, gps_seconds
 from pygnss.gnssio.formats.rinex import RinexData
 
 from ._float_filter import FloatSolution, PhaseLink
+from .code_quality import CodeQualityConfig
 from .cycle_slip import DopplerSlipConfig, _ReceiverPhase
 from .dynamic_float import DEFAULT_DYNAMICS, DynamicConfig, DynamicFloat, DynamicFloatSolution
 from .engine import CodeLink, CodeSolution, Ecef, elevation_deg, solve_code_epoch
@@ -141,6 +142,7 @@ def run_dynamic_float(
     max_gap_s: float = 45.0,
     dynamics: DynamicConfig = DEFAULT_DYNAMICS,
     doppler_slip: DopplerSlipConfig | None = None,
+    code_quality: CodeQualityConfig | None = None,
 ) -> tuple[DynamicFloatSolution, ...]:
     """Track a moving rover from synchronized GPS C1C/L1C RINEX 3/4.
 
@@ -148,10 +150,16 @@ def run_dynamic_float(
     is only a geometry hint, not a truth constraint. The forward filter
     uses near-constant ECEF velocity with white acceleration. Optional D1C
     is used only to detect slips, not to update velocity. Pass a
-    DopplerSlipConfig to enable this check; by default use LLI and gaps. No AR or smoothing. Returns matched epochs, with
-    separate labels for phase updates, code updates and prediction only.
+    DopplerSlipConfig to enable this check; by default use LLI and gaps.
+    No AR or smoothing. Returns matched epochs, with separate labels for
+    phase updates, code updates and prediction only. Pass a
+    CodeQualityConfig to screen tracked code updates and withhold
+    coordinates when the code anchor expires. Cold starts and
+    reinitializations still use the ordinary code WLS.
     """
-    solver = DynamicFloat(base_ecef, dynamics=dynamics, max_gap_s=max_gap_s)
+    solver = DynamicFloat(
+        base_ecef, dynamics=dynamics, max_gap_s=max_gap_s, code_quality=code_quality
+    )
     return _run_relative(
         solver,
         rover_obs,

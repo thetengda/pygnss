@@ -84,3 +84,61 @@ D1C values; only rover-side Doppler detection is possible there.
 The check is opt-in: the campus pseudorange-fallback peaks are not
 removed, and the RTKFLT RMS and P95 deteriorate. Counts of detected
 events on real data are not counts of independently verified slips.
+
+
+## Pseudorange quality-control replay
+
+Repeat the baseline commands with `--code-quality huber` or
+`--code-quality fde`, using separate output directories. Keep Doppler
+slip screening off for this comparison. `code_quality.csv` records
+the original pivot, prefit test score, anchor age and solution status.
+`proposed_weight` records the Huber proposal; `used` and `applied_weight`
+describe the effective measurement batch. Scored satellites excluded
+or rejected have `used=0` and `applied_weight=0`. Placeholder rows for
+unscored geometry failures leave both fields blank. Both policies are
+opt-in.
+
+### Replay before code-anchor expiry
+
+3D errors, in meters. Each cell shows RMS / P50 / P95 / maximum, over
+the intersection of successful coordinates of all three variants,
+independent code WLS and the same GPST reference. Solution coverage
+against the reference was equal across variants (607, 809 and 6,511
+epochs respectively); the table also requires code WLS, removing
+three extra prediction epochs from the latter dataset.
+
+| Dataset | Common epochs | Off | Huber | Single-satellite FDE |
+|---|---:|---:|---:|---:|
+| Campus 01 | 607 | 3.621 / 2.213 / 5.539 / 21.812 | 3.575 / 2.213 / 5.539 / 21.812 | 3.566 / 2.213 / 5.539 / 21.812 |
+| Campus 02 | 809 | 3.046 / 1.357 / 5.510 / 21.594 | 2.986 / 1.357 / 5.312 / 21.353 | 2.947 / 1.337 / 5.127 / 21.594 |
+| RTKFLT 2020-351 | 6,508 | 10.817 / 0.442 / 23.028 / 60.143 | 9.031 / 0.263 / 17.658 / 56.882 | 23.615 / 0.344 / 42.803 / 347.260 |
+
+At the Campus 02 peak, Huber identified G30 in three of the four preceding
+seconds but its weights were still 0.936 to 0.996; FDE did not remove it
+in this interval. Campus 01 also did not pass the rejection thresholds
+near its peak. This is consistent with masking by an already biased
+prior; it does not establish how the physical code bias arose.
+
+At 07:11:27 GPST the RTKFLT FDE variant produced its 347 m peak. Its
+code batch was repeatedly rejected while phase updates (including
+nine phase satellites at the peak) were still labeled float. The
+phase geometry gate is not a test of joint position observability with
+real-valued ambiguities; a float label alone does not ensure reliable
+position during sustained pseudorange rejection. Do not enable this
+single-satellite FDE gate by default.
+
+### Replay after code-anchor expiry
+
+On RTKFLT the same FDE settings now withhold coordinates at 459 epochs
+without a fresh code anchor, including the former 347.260 m peak at
+07:11:27 GPST (anchor age 274 s). Phase tracking continues internally.
+Reference-matched coordinates fall from 6,511 to 6,052; the maximum
+3D error among the remaining coordinates is 45.645 m. This is an output
+availability trade-off, not a correction of the withheld coordinates.
+The cold-start/restart WLS is still not screened by the tracked code QC.
+
+On the 6,049 common epochs that also have independent code WLS, 3D RMS
+is 7.784 m with QC off, 5.788 m with Huber and 5.716 m with FDE (rounded).
+Huber has no loss of reference-matched epochs on the three replays.
+Withheld coordinates are not fed back as the RINEX replay's next geometry
+hint; retained RTKFLT FDE errors can therefore also change slightly.

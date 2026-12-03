@@ -44,6 +44,34 @@ def _solve_spd(lower, rhs):
     return x
 
 
+def _innovation_factor(h, hp, r):
+    """Factor S=(HP)H^T+R=L L^T in squared observation units."""
+    s = _product(hp, _transpose(h))
+    s = [[sij + rij for sij, rij in zip(si, ri, strict=True)] for si, ri in zip(s, r, strict=True)]
+    return _cholesky(s)
+
+
+def score_innovation(p, h, v, r, signatures):
+    """Return v^T S^-1 v and signed normalized fault scores.
+
+    Factor S=HPH^T+R via Cholesky and solve without forming S^-1.
+    z(a)=(a^T S^-1 v)/sqrt(a^T S^-1 a) for nonzero dimensionless
+    observation signatures a. The innovation v is in meters, S in m^2,
+    and NIS and scores are dimensionless. The sign follows a and v=y-h(x).
+    """
+    lower = _innovation_factor(h, _product(h, p), r)
+    iv = _solve_spd(lower, v)
+    nis = sum(x * y for x, y in zip(v, iv, strict=True))
+    z = []
+    for a in signatures:
+        ia = _solve_spd(lower, a)
+        z.append(
+            sum(x * y for x, y in zip(a, iv, strict=True))
+            / sqrt(sum(x * y for x, y in zip(a, ia, strict=True)))
+        )
+    return nis, tuple(z)
+
+
 def update(x, p, h, v, r):
     """Update state and covariance using a linearized innovation (observed minus modeled).
 
@@ -61,9 +89,7 @@ def update(x, p, h, v, r):
     the Joseph form and symmetrize to limit rounding during arc changes.
     """
     hp = _product(h, p)
-    s = _product(hp, _transpose(h))
-    s = [[sij + rij for sij, rij in zip(si, ri, strict=True)] for si, ri in zip(s, r, strict=True)]
-    lower = _cholesky(s)
+    lower = _innovation_factor(h, hp, r)
     k = [_solve_spd(lower, row) for row in _transpose(hp)]
     x_new = [
         xi + sum(ki * vi for ki, vi in zip(row, v, strict=True))
