@@ -5,6 +5,7 @@ import pytest
 from pygnss.gnssio import Epoch, TimeSystem
 from pygnss.rtk import (
     CodeConfig,
+    DopplerSlipConfig,
     FixConfig,
     run_dynamic_float,
     run_rinex,
@@ -115,6 +116,9 @@ def _rinex_pair(
     event=None,
     unhealthy=False,
     with_phase=False,
+    with_doppler=False,
+    phase_step=None,
+    moving=False,
 ):
     week, tow = TIME.to_week_tow()
     arcs = [
@@ -150,7 +154,10 @@ def _rinex_pair(
     paths = []
     for name, position in (("rover", ROVER), ("base", BASE)):
         obs = _header(f"{3.04:9.2f}{'':11}O{'':19}G", "RINEX VERSION / TYPE")
-        obs += _header("G    2 C1C L1C" if with_phase else "G    1 C1C", "SYS / # / OBS TYPES")
+        signals = "G    2 C1C L1C" if with_phase else "G    1 C1C"
+        if with_doppler:
+            signals = "G    3 C1C L1C D1C"
+        obs += _header(signals, "SYS / # / OBS TYPES")
         obs += _header("", "END OF HEADER")
         for second in rover_seconds if name == "rover" else base_seconds:
             this_event = (
@@ -159,13 +166,35 @@ def _rinex_pair(
             flag = int(this_event == "power")
             obs += f"> 2025 01 01 00 00 {second:10.7f}  {flag}{len(arcs):3d}\n"
             for i, (argument, node, inc) in enumerate(arcs, 1):
-                argument += sqrt(3.986005e14 / 26_560_000.0**3) * second
-                node -= 7.2921151467e-5 * second
-                code = _circular_codes(position, argument, node, inc, i * 1e-6)
+
+                def code_at(
+                    t,
+                    xyz=position,
+                    moving_rover=moving and name == "rover",
+                    orbit=(argument, node, inc, i * 1e-6),
+                ):
+                    """Use ECEF y(t)=y0+2t+0.6t^2 and z(t)=z0+0.2t^2, in meters."""
+                    angle, lan, inclination, dt_clock = orbit
+                    n = sqrt(3.986005e14 / 26_560_000.0**3)
+                    if moving_rover:
+                        xyz = (xyz[0], xyz[1] + 2 * t + 0.6 * t * t, xyz[2] + 0.2 * t * t)
+                    return _circular_codes(
+                        xyz, angle + n * t, lan - 7.2921151467e-5 * t, inclination, dt_clock
+                    )
+
+                code = code_at(second)
                 obs += f"G{i:02}{code:14.3f}  "
                 if with_phase:
                     lli = {"lli": 1, "half_cycle": 2}.get(this_event, 0) if i == 1 else 0
-                    obs += f"{code * 1575420000.0 / 299792458.0 + i:14.3f}{lli} "
+                    scale = 1575420000.0 / 299792458.0
+                    shift = phase_step(name, second, i) if phase_step else 0.0
+                    if shift is None:
+                        obs += " " * 16
+                    else:
+                        obs += f"{code * scale + i + shift:14.3f}{lli} "
+                if with_doppler:
+                    doppler = -scale * (code_at(second + 0.005) - code_at(second - 0.005)) / 0.01
+                    obs += f"{doppler:14.3f}  "
                 obs += "\n"
         path = tmp_path / f"{name}.obs"
         path.write_text(obs, encoding="ascii")
@@ -253,3 +282,112 @@ def test_rinex_dynamic_float_returns_matched_velocity_and_retires_lli_arc(tmp_pa
     assert solutions[-1].ecef_m == pytest.approx(ROVER, rel=0, abs=0.02)
     assert solutions[-1].velocity_ecef_mps == pytest.approx((0, 0, 0), abs=0.02)
     assert all(row[i] > 0 for i, row in enumerate(solutions[-1].velocity_covariance_m2_s2))
+
+
+@pytest.mark.parametrize("station,cycles", [("rover", 1), ("base", -1)])
+def test_dynamic_doppler_slip_on_reference_rebases_only_affected_arc(tmp_path, station, cycles):
+    """A persistent slip on the pivot restarts only its own arc, with continuous output."""
+    paths = _rinex_pair(
+        tmp_path,
+        rover_seconds=(0, 1, 2, 3),
+        base_seconds=(0, 1, 2, 3),
+        with_phase=True,
+        with_doppler=True,
+        phase_step=lambda name, t, i: cycles if name == station and t >= 2 and i == 1 else 0,
+    )
+    a, b, slip, recovery = run_dynamic_float(
+        *paths, base_ecef=BASE, doppler_slip=DopplerSlipConfig()
+    )
+    assert a.reference_satellite == b.reference_satellite == "G01"
+    assert slip.reference_satellite != "G01"
+    assert dict(slip.new_arcs) == {"G01": "doppler_slip"}
+    assert recovery.new_arcs == ()
+    assert slip.status == "float"
+    assert slip.ecef_m == pytest.approx(ROVER, rel=0, abs=0.02)
+
+
+def test_dynamic_turn_and_common_clock_jump_do_not_break_arcs(tmp_path):
+    """Distinct range rates plus a sudden common phase offset preserve the DD arcs."""
+    paths = _rinex_pair(
+        tmp_path,
+        rover_seconds=tuple(range(7)),
+        base_seconds=tuple(range(7)),
+        with_phase=True,
+        with_doppler=True,
+        moving=True,
+        phase_step=lambda name, t, i: 36 if name == "rover" and t >= 3 else 0,
+    )
+    results = run_dynamic_float(*paths, base_ecef=BASE, doppler_slip=DopplerSlipConfig())
+    assert all(r.status == "float" for r in results)
+    assert all(not r.new_arcs for r in results[1:])
+    assert set(dict(results[3].doppler_checks).values()) == {"consistent"}
+    assert results[-1].ecef_m == pytest.approx(
+        (ROVER[0], ROVER[1] + 33.6, ROVER[2] + 7.2), abs=0.1, rel=0
+    )
+
+
+@pytest.mark.parametrize("station", ["rover", "base"])
+@pytest.mark.parametrize("kind", ["missing_phase", "doppler_slip", "clean"])
+def test_dynamic_phase_tracking_consumes_unpaired_station_epochs(tmp_path, station, kind):
+    """A missing or slipping phase at an unpaired epoch breaks only the affected arc."""
+
+    def step(name, t, i):
+        if name != station or i != 3:
+            return 0
+        if t == 2 and kind == "missing_phase":
+            return None
+        return 1 if t >= 2 and kind == "doppler_slip" else 0
+
+    paths = _rinex_pair(
+        tmp_path,
+        rover_seconds=(0, 1, 2, 3, 4) if station == "rover" else (0, 1, 3, 4),
+        base_seconds=(0, 1, 2, 3, 4) if station == "base" else (0, 1, 3, 4),
+        with_phase=True,
+        with_doppler=True,
+        phase_step=step,
+    )
+    _, _, resumed, next_epoch = run_dynamic_float(
+        *paths,
+        base_ecef=BASE,
+        doppler_slip=None if kind == "missing_phase" else DopplerSlipConfig(),
+    )
+    assert resumed.epoch.second == 3
+    assert resumed.reference_satellite == "G01"
+    expected = {"missing_phase": "phase_gap", "doppler_slip": "doppler_slip"}
+    assert dict(resumed.new_arcs) == ({"G03": expected[kind]} if kind in expected else {})
+    check = {"missing_phase": "unverified", "doppler_slip": "slip", "clean": "consistent"}
+    assert dict(resumed.doppler_checks)["G03"] == check[kind]
+    assert next_epoch.new_arcs == ()
+
+
+@pytest.mark.parametrize("with_doppler,second", [(False, 1), (True, 3)])
+def test_dynamic_doppler_check_is_unverified_for_missing_data_or_long_interval(
+    tmp_path, with_doppler, second
+):
+    """A skipped consistency test is not presented as a successful observation check."""
+    paths = _rinex_pair(
+        tmp_path,
+        rover_seconds=(0, second),
+        base_seconds=(0, second),
+        with_phase=True,
+        with_doppler=with_doppler,
+    )
+    _, result = run_dynamic_float(*paths, base_ecef=BASE, doppler_slip=DopplerSlipConfig())
+    assert result.status == "float"
+    assert result.new_arcs == ()
+    assert set(dict(result.doppler_checks).values()) == {"unverified"}
+
+
+def test_dynamic_can_disable_doppler_check_for_replay_control(tmp_path):
+    """Unconfigured Doppler leaves D1C out of the phase consistency check."""
+    paths = _rinex_pair(
+        tmp_path,
+        rover_seconds=(0, 1, 2, 3),
+        base_seconds=(0, 1, 2, 3),
+        with_phase=True,
+        with_doppler=True,
+        phase_step=lambda name, t, i: 1 if name == "rover" and t >= 2 and i == 3 else 0,
+    )
+    _, _, result, _ = run_dynamic_float(*paths, base_ecef=BASE, doppler_slip=None)
+    assert result.new_arcs == ()
+    assert set(dict(result.doppler_checks).values()) == {"unverified"}

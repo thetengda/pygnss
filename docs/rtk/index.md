@@ -165,7 +165,7 @@ for row in trajectory:
 Forward-only GPS C1C/L1C on RINEX 3/4, with a fixed base and a moving rover.
 The first usable code DD least-squares solution initializes ECEF position.
 Velocity starts at zero with a 10 m/s one-axis standard deviation, and
-is inferred from subsequent updates; Doppler is not used. Coordinates in
+is inferred from subsequent updates; Doppler is not used to estimate velocity. Coordinates in
 the reference trajectory are never passed to the solver.
 
 The state is ECEF XYZ (m), Vxyz (m/s), and real-valued DD biases (m).
@@ -190,10 +190,20 @@ weights use the most recent measurement-updated position.
   Unpaired epochs are not output or filled in. If motion prediction
   produces a non-finite state or covariance, it raises `ValueError`
   and leaves the previous epoch intact.
-- Loss of lock, half-cycle flags, missing links and phase gaps retire
-  affected arcs. The stationary-anchor slip detector is deliberately
-  disabled in moving mode to avoid treating rover motion as phase jumps.
-  Unflagged slips are not independently detected in this version.
+- Loss of lock, half-cycle flags and missing phase retire affected arcs.
+  Each receiver's observations are checked for continuity before pairing:
+  an unpaired observation is not itself an outage, but a phase gap or LLI
+  on it still propagates to the next pair. Reacquired phase starts a new
+  float ambiguity; unaffected arcs and motion states survive. If the
+  previous phase reference breaks, the filter switches to a surviving arc
+  and transforms its state and covariance.
+- The stationary-anchor slip test is disabled in moving mode. To detect
+  additional unflagged slips, call
+  `run_dynamic_float(..., doppler_slip=DopplerSlipConfig())`.
+  The check compares adjacent L1C phase increments with integrated D1C
+  separately per receiver, then removes a robust receiver-wide offset.
+  See [GREAT replay and limitations](great-dynamic-float.md#doppler-cycle-slip-check)
+  before enabling it.
 - This first implementation has no AR, fix-and-hold, backward smoothing,
   robust fault exclusion, dual-frequency ionosphere handling or independent
   velocity observations. Use the position error, not just the output

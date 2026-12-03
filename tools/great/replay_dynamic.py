@@ -9,7 +9,7 @@ from math import cos, dist, hypot, radians, sin, sqrt
 from pathlib import Path
 from statistics import mean, quantiles
 
-from pygnss.rtk import CodeConfig, DynamicConfig, run_dynamic_float, run_rinex
+from pygnss.rtk import CodeConfig, DopplerSlipConfig, DynamicConfig, run_dynamic_float, run_rinex
 
 DATE = (2020, 12, 16)
 START, END = 7 * 3600, 8 * 3600 + 50 * 60
@@ -43,7 +43,7 @@ def _write_segment(src, dst, day, start, end, *, write_header):
             raise ValueError("scaled observations are not supported")
         if write_header:
             if label == "END OF HEADER":
-                dst.write(f"{'G    2 C1C L1C':<60}SYS / # / OBS TYPES\n")
+                dst.write(f"{'G    3 C1C L1C D1C':<60}SYS / # / OBS TYPES\n")
             dst.write(line)
         if label == "END OF HEADER":
             break
@@ -51,7 +51,10 @@ def _write_segment(src, dst, day, start, end, *, write_header):
         raise ValueError("missing RINEX header terminator")
     if declared != len(gps_codes) or not {"C1C", "L1C"} <= set(gps_codes):
         raise ValueError("expected declared GPS C1C and L1C observation columns")
-    offsets = [3 + 16 * gps_codes.index(code) for code in ("C1C", "L1C")]
+    offsets = [
+        3 + 16 * gps_codes.index(code) if code in gps_codes else None
+        for code in ("C1C", "L1C", "D1C")
+    ]
     while header := src.readline():
         if not header.startswith(">"):
             raise ValueError("expected a RINEX 3 epoch header")
@@ -70,7 +73,10 @@ def _write_segment(src, dst, day, start, end, *, write_header):
         if event in (0, 1):
             lines = [
                 line[:3]
-                + "".join(line.rstrip("\r\n")[j : j + 16].ljust(16) for j in offsets)
+                + "".join(
+                    line.rstrip("\r\n")[j : j + 16].ljust(16) if j is not None else " " * 16
+                    for j in offsets
+                )
                 + "\n"
                 for line in lines
                 if line.startswith("G")
@@ -184,6 +190,15 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--campus", choices=("01", "02"))
     parser.add_argument("--acceleration-psd", type=float, default=1.0)
+    slip = parser.add_mutually_exclusive_group()
+    slip.add_argument(
+        "--doppler-slip",
+        dest="doppler_slip",
+        action="store_true",
+        help="enable experimental single-frequency Doppler slip detection",
+    )
+    slip.add_argument("--no-doppler-slip", dest="doppler_slip", action="store_false")
+    parser.set_defaults(doppler_slip=False)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     if args.campus:
@@ -214,9 +229,26 @@ def main():
             base_ecef=base,
             config=cfg,
             dynamics=DynamicConfig(acceleration_psd_m2_s3=args.acceleration_psd),
+            doppler_slip=DopplerSlipConfig() if args.doppler_slip else None,
         ),
         "independent_code": run_rinex(*paths, base_ecef=base, config=cfg),
     }
+    with (args.output / "phase_checks.csv").open("w", newline="", encoding="ascii") as f:
+        writer = csv.writer(f)
+        writer.writerow(("gpst_sod", "satellite", "doppler_check", "new_arc_reason"))
+        for result in controls["dynamic_float"]:
+            e = result.epoch
+            t = e.hour * 3600 + e.minute * 60 + e.second
+            arcs = dict(result.new_arcs)
+            writer.writerows(
+                (t, sat, status, arcs.get(sat, "")) for sat, status in result.doppler_checks
+            )
+    print(
+        "DD link checks",
+        Counter(
+            status for result in controls["dynamic_float"] for _, status in result.doppler_checks
+        ),
+    )
     aligned = {key: _evaluate(results, reference) for key, results in controls.items()}
     common = sorted(set.intersection(*(set(rows) for rows in aligned.values())))
     if len(common) < 2:

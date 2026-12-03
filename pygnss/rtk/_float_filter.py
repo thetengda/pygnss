@@ -20,6 +20,8 @@ class PhaseLink:
     phase_sd_m: float | None = None
     phase_sd_variance_m2: float = 0.0
     loss_of_lock: bool = False
+    arc_break: str | None = None
+    doppler_consistent: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +88,8 @@ class _FloatFilter:
             old = self.arc.get(sat)
             if reset:
                 reason = "epoch_reset"
+            elif link.arc_break is not None:
+                reason = link.arc_break
             elif link.loss_of_lock:
                 reason = "lli"
             elif old is None:

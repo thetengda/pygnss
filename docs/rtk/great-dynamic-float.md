@@ -48,8 +48,39 @@ uv run python tools/great/replay_dynamic.py ../URBAN_DATA/GREAT-dataset/MSF_2020
 uv run python tools/great/replay_dynamic.py ../URBAN_DATA/GREAT-dataset/RTKFLT_2020351 ../workspace/pygnss_dynamic_rtk/great_2020351_final
 ```
 
-The script extracts C1C/L1C and their indicator columns by each source
+The script extracts C1C/L1C and optional D1C by each source
 file's own observation header before joining segmented base RINEX. The
 cropped copies are replay intermediates, not general-purpose published
 RINEX outputs. Raw inputs stay unchanged. Each run emits dynamic and code
 CSV files with epoch, status, ENU, horizontal/3D error and reference speed.
+
+## Doppler cycle-slip check
+
+Run the same sample commands with `--doppler-slip` to enable the optional
+check. `phase_checks.csv` records the modeled phase links, Doppler check
+status, and arc restart reason. `consistent` requires passing the test
+at both receivers; `slip` indicates that one or both reported a Doppler
+arc break. Other modeled links are `unverified`, not necessarily invalid.
+Missing D1C does not reject carrier phase. A short-interval phase change
+and mean Doppler are compared in cycles after subtracting the median
+same-receiver closure. This assumes most testable links are continuous
+and cannot identify a simultaneous common jump as individual slips.
+Confirmed or suspected discontinuities start new float arcs; no integer
+slip repair, AR, or velocity update from Doppler is performed.
+
+The first pass uses at least four satellite closures, a maximum 2 s
+interval, nominal L1C sigma 0.03 cycles, D1C sigma 0.15 Hz, a 4-sigma
+multiplier and 0.6-cycle threshold floor. These are experimental settings,
+not a calibrated false-alarm rate. For example, in the RTKFLT window,
+the WUDA base declares D1C but all 54,388 valid base L1C samples lack
+D1C values; only rover-side Doppler detection is possible there.
+
+| Dataset | Common epochs | 3D RMS without / with (m) | 3D P95 without / with (m) | 3D max without / with (m) |
+|---|---:|---:|---:|---:|
+| Campus 01 | 607 | 3.621 / 3.687 | 5.539 / 5.942 | 21.812 / 21.812 |
+| Campus 02 | 809 | 3.046 / 3.031 | 5.510 / 5.525 | 21.594 / 21.633 |
+| RTKFLT 2020-351 | 6,508 | 10.817 / 12.587 | 23.028 / 31.148 | 60.143 / 43.885 |
+
+The check is opt-in: the campus pseudorange-fallback peaks are not
+removed, and the RTKFLT RMS and P95 deteriorate. Counts of detected
+events on real data are not counts of independently verified slips.

@@ -38,10 +38,16 @@ DEFAULT_DYNAMICS = DynamicConfig()
 
 @dataclass(frozen=True, slots=True)
 class DynamicFloatSolution(FloatSolution):
-    """An epoch estimate with optional ECEF velocity and its formal covariance."""
+    """An epoch estimate with ECEF velocity, covariance and L1 arc checks.
+
+    doppler_checks gives (satellite, status) for modeled phase links.
+    'consistent' means both receiver tests passed; 'slip' is a Doppler
+    arc break at either receiver. Other links are 'unverified'.
+    """
 
     velocity_ecef_mps: Ecef | None = None
     velocity_covariance_m2_s2: tuple[tuple[float, ...], ...] = ()
+    doppler_checks: tuple[tuple[str, str], ...] = ()
 
 
 class DynamicFloat(_FloatFilter):
@@ -131,7 +137,22 @@ class DynamicFloat(_FloatFilter):
 
     def step(self, epoch, observations, *, initial_ecef=None, reset=False) -> DynamicFloatSolution:
         """Propagate and update one GPST epoch; label prediction-only output separately."""
+        observations = tuple(observations)
         result = super().step(epoch, observations, initial_ecef=initial_ecef, reset=reset)
+        checks = tuple(
+            sorted(
+                (
+                    link.code.satellite,
+                    "slip"
+                    if link.arc_break == "doppler_slip"
+                    else "consistent"
+                    if link.doppler_consistent and not reset
+                    else "unverified",
+                )
+                for link in observations
+                if link.phase_sd_m is not None
+            )
+        )
         if result.status in ("float", "code_update"):
             self.last_measurement = self.last_time
         return DynamicFloatSolution(
@@ -145,4 +166,5 @@ class DynamicFloat(_FloatFilter):
             result.position_covariance_m2,
             tuple(self.x[3:6]) if result.ecef_m is not None else None,
             tuple(tuple(row[3:6]) for row in self.p[3:6]) if result.ecef_m is not None else (),
+            checks,
         )

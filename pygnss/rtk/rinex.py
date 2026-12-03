@@ -8,6 +8,7 @@ from pygnss.frontend.gps import GPS_L1_WAVELENGTH_M, C, GpsLnav, gps_seconds
 from pygnss.gnssio.formats.rinex import RinexData
 
 from ._float_filter import FloatSolution, PhaseLink
+from .cycle_slip import DopplerSlipConfig, _ReceiverPhase
 from .dynamic_float import DEFAULT_DYNAMICS, DynamicConfig, DynamicFloat, DynamicFloatSolution
 from .engine import CodeLink, CodeSolution, Ecef, elevation_deg, solve_code_epoch
 from .static_fixed import DEFAULT_FIX, FixConfig, StaticFixed, StaticFixSolution
@@ -139,13 +140,15 @@ def run_dynamic_float(
     phase_zenith_sigma_m: float = 0.005,
     max_gap_s: float = 45.0,
     dynamics: DynamicConfig = DEFAULT_DYNAMICS,
+    doppler_slip: DopplerSlipConfig | None = None,
 ) -> tuple[DynamicFloatSolution, ...]:
     """Track a moving rover from synchronized GPS C1C/L1C RINEX 3/4.
 
     Supply fixed base ECEF meters; the optional initial rover coordinate
     is only a geometry hint, not a truth constraint. The forward filter
-    uses near-constant ECEF velocity with white acceleration. No AR,
-    Doppler or smoothing. Returns only matched observation epochs, with
+    uses near-constant ECEF velocity with white acceleration. Optional D1C
+    is used only to detect slips, not to update velocity. Pass a
+    DopplerSlipConfig to enable this check; by default use LLI and gaps. No AR or smoothing. Returns matched epochs, with
     separate labels for phase updates, code updates and prediction only.
     """
     solver = DynamicFloat(base_ecef, dynamics=dynamics, max_gap_s=max_gap_s)
@@ -158,6 +161,7 @@ def run_dynamic_float(
         config,
         phase_zenith_sigma_m,
         follow_rover=True,
+        doppler_slip=doppler_slip,
     )
 
 
@@ -198,6 +202,7 @@ def _run_relative(
     phase_zenith_sigma_m,
     *,
     follow_rover=False,
+    doppler_slip=None,
 ):
     if not isfinite(phase_zenith_sigma_m) or phase_zenith_sigma_m <= 0:
         raise ValueError("phase zenith sigma must be finite and positive")
@@ -218,6 +223,7 @@ def _run_relative(
         config,
         phase_sigma=phase_zenith_sigma_m,
         rover_hint=current_hint if follow_rover else None,
+        phase_tracking=(doppler_slip, solver.max_gap) if follow_rover else None,
     ):
         result = solver.step(r.epoch, links, initial_ecef=hint, reset=reset)
         results.append(result)
@@ -237,36 +243,63 @@ def _phases(epoch):
     }
 
 
-def _paired_epochs(rover, base, *, track_phase):
-    """Pair exact GPST tags, carrying loss of lock or half-cycle flags forward.
+def _lli(epoch):
+    """Return GPS satellites with L1C loss-of-lock or half-cycle flags."""
+    return {
+        sat.satellite
+        for sat in epoch.satellites
+        if sat.satellite.startswith("G")
+        for obs in sat.signals
+        if obs.code == "L1C" and (obs.lli or 0) & 0b11
+    }
 
-    Bits 0 and 1 both retire the previous L1C arc, even if only marked at
-    an unpaired receiver epoch. _phases still excludes currently marked
-    half-cycle observations from the measurement update.
-    """
+
+def _dopplers(epoch):
+    """Return available GPS D1C frequency shifts in Hz; measured zero is valid."""
+    return {
+        sat.satellite: obs.value
+        for sat in epoch.satellites
+        if sat.satellite.startswith("G")
+        for obs in sat.signals
+        if obs.code == "D1C" and obs.value is not None and isfinite(obs.value)
+    }
+
+
+def _paired_epochs(rover, base, *, track_phase, phase_tracking):
+    """Join exact GPST; forward per-receiver arc events across unmatched epochs."""
     rovers, bases = iter(_epochs(rover)), iter(_epochs(base))
     r_item, b_item = next(rovers, None), next(bases, None)
+    trackers = [_ReceiverPhase(*phase_tracking) for _ in range(2)] if phase_tracking else ()
     reset = False
-    lost = set()
+    broken = {}
+    priority = {"gap": 0, "phase_gap": 1, "doppler_slip": 2, "lli": 3}
     while r_item is not None and b_item is not None:
         rt, r = r_item
         bt, b = b_item
+        consistent = [set(), set()]
         if track_phase:
-            for row, consumed in ((r, rt <= bt), (b, bt <= rt)):
+            for side, (row, time, consumed) in enumerate(((r, rt, rt <= bt), (b, bt, bt <= rt))):
                 if not consumed:
                     continue
                 reset |= row.flag == 1
-                lost.update(
-                    sat.satellite
-                    for sat in row.satellites
-                    if sat.satellite.startswith("G")
-                    for obs in sat.signals
-                    if obs.code == "L1C" and (obs.lli or 0) & 0b11
-                )
+                lli = _lli(row)
+                if trackers:
+                    events, consistent[side] = trackers[side].step(
+                        time,
+                        _phases(row),
+                        _dopplers(row) if phase_tracking[0] is not None else {},
+                        lli,
+                        reset=row.flag == 1,
+                    )
+                else:
+                    events = dict.fromkeys(lli, "lli")
+                for sat, kind in events.items():
+                    if sat not in broken or priority[kind] > priority[broken[sat]]:
+                        broken[sat] = kind
         if rt == bt:
-            yield rt, r, b, reset, frozenset(lost)
+            yield rt, r, b, reset, broken, (consistent[0] & consistent[1]) - broken.keys()
             reset = False
-            lost.clear()
+            broken = {}
         if rt <= bt:
             r_item = next(rovers, None)
         if bt <= rt:
@@ -274,7 +307,16 @@ def _paired_epochs(rover, base, *, track_phase):
 
 
 def _epoch_links(
-    rover_obs, base_obs, nav, base_ecef, position, config, *, phase_sigma=None, rover_hint=None
+    rover_obs,
+    base_obs,
+    nav,
+    base_ecef,
+    position,
+    config,
+    *,
+    phase_sigma=None,
+    rover_hint=None,
+    phase_tracking=None,
 ):
     """Yield common GPS links with corrected code and optional corrected SD phase.
 
@@ -307,8 +349,11 @@ def _epoch_links(
         eph.setdefault(lnav.satellite, []).append(lnav)
     if not eph:
         raise ValueError("no usable GPS LNAV ephemerides")
-    for instant, r, b, reset, lost in _paired_epochs(
-        rover.observations, base.observations, track_phase=phase_sigma is not None
+    for instant, r, b, reset, broken, consistent in _paired_epochs(
+        rover.observations,
+        base.observations,
+        track_phase=phase_sigma is not None,
+        phase_tracking=phase_tracking,
     ):
         r_codes, b_codes = _codes(r, signals[0]), _codes(b, signals[1])
         r_phase, b_phase = (_phases(r), _phases(b)) if phase_sigma is not None else ({}, {})
@@ -339,7 +384,15 @@ def _epoch_links(
             if sat in r_phase and sat in b_phase:
                 lr, lb = r_phase[sat], b_phase[sat]
                 phase = GPS_L1_WAVELENGTH_M * (lr - lb) + C * (r_state.clock_s - b_state.clock_s)
-                links.append(PhaseLink(code, phase, phase_sigma**2 * elev_weight, sat in lost))
+                links.append(
+                    PhaseLink(
+                        code,
+                        phase,
+                        phase_sigma**2 * elev_weight,
+                        arc_break=broken.get(sat),
+                        doppler_consistent=sat in consistent,
+                    )
+                )
             else:
                 links.append(PhaseLink(code))
         yield r, links, reset
