@@ -2,6 +2,7 @@ from math import cos, dist, sin, sqrt
 
 import pytest
 
+from pygnss.backend.wls import score_postfit_faults
 from pygnss.gnssio import Epoch, TimeSystem
 from pygnss.rtk import (
     CodeConfig,
@@ -391,3 +392,75 @@ def test_dynamic_can_disable_doppler_check_for_replay_control(tmp_path):
     _, _, result, _ = run_dynamic_float(*paths, base_ecef=BASE, doppler_slip=None)
     assert result.new_arcs == ()
     assert set(dict(result.doppler_checks).values()) == {"unverified"}
+
+
+@pytest.mark.parametrize(
+    "station,already_applied,offset_s",
+    [
+        (0, False, "0.001"),
+        (1, False, "0.001"),
+        (0, True, "0.001"),
+        (1, True, "0.001"),
+        (1, False, "0.001000020"),
+    ],
+)
+def test_relative_rinex_normalizes_reported_receiver_clock(
+    tmp_path, station, already_applied, offset_s
+):
+    """Identical physical epochs pair even if one station reports uncorrected tags."""
+    from decimal import Decimal
+
+    paths = _rinex_pair(
+        tmp_path, rover_seconds=(0, 1, 2, 3), base_seconds=(0, 1, 2, 3), with_phase=True
+    )
+    reference = run_dynamic_float(*paths, base_ecef=BASE)
+    offset = Decimal(offset_s)
+    changed = []
+    path = paths[station]
+    for line in path.read_text(encoding="ascii").splitlines():
+        if line[60:].strip() == "END OF HEADER":
+            changed.append(
+                _header(f"{int(already_applied):6d}", "RCV CLOCK OFFS APPL").rstrip("\n")
+            )
+        if line.startswith(">"):
+            seconds = Decimal(line[19:29].strip()) + (0 if already_applied else offset)
+            line = line[:19] + f"{seconds:10.7f}" + line[29:].rstrip().ljust(12)
+            line += f"{offset:15.12f}"
+        elif not already_applied and line.startswith("G0") and len(line) >= 33:
+            code = float(line[3:17]) + float(offset) * 299792458
+            phase = float(line[19:33]) + float(offset) * 1575420000
+            line = line[:3] + f"{code:14.3f}" + line[17:19] + f"{phase:14.3f}" + line[33:]
+        changed.append(line)
+    path.write_text("\n".join(changed) + "\n", encoding="ascii")
+    result = run_dynamic_float(*paths, base_ecef=BASE)
+    assert [r.epoch for r in result] == [r.epoch for r in reference]
+    for actual, expected in zip(result, reference, strict=True):
+        assert actual.ecef_m == pytest.approx(expected.ecef_m, abs=0.001, rel=0)
+
+
+def test_rinex_reports_flag6_without_treating_repaired_values_as_observations(tmp_path):
+    """A reported repair is visible but does not automatically cut a clean phase arc."""
+    paths = _rinex_pair(tmp_path, rover_seconds=(0, 1, 2), base_seconds=(0, 1, 2), with_phase=True)
+    path = paths[0]
+    text = path.read_text(encoding="ascii")
+    event = f"> 2025 01 01 00 00 {0.5:10.7f}  6{1:3d}\n" + "G01" + " " * 16 + f"{1:14.0f}  \n"
+    marker = f"> 2025 01 01 00 00 {1:10.7f}"
+    path.write_text(text.replace(marker, event + marker), encoding="ascii")
+    with pytest.warns(RuntimeWarning, match=r"flag 6.*G01"):
+        result = run_dynamic_float(*paths, base_ecef=BASE)
+    assert [r.epoch.second for r in result] == [0, 1, 2]
+    assert result[1].new_arcs == ()
+
+
+def test_postfit_fault_projection_with_correlated_measurement_noise():
+    """With a fitted common mean the residual contrast is 2 m with 1 m sigma."""
+    j, z, g = score_postfit_faults(
+        [[1.0], [1.0]],
+        [3.0, 1.0],
+        [[1.0, 0.5], [0.5, 1.0]],
+        ([1.0, 0.0], [0.0, 1.0], [1.0, 1.0]),
+    )
+    assert j == pytest.approx(4.0)
+    assert z[:2] == pytest.approx((2.0, -2.0))
+    assert z[2] is None
+    assert g == pytest.approx((1.0, 1.0, 0.0))

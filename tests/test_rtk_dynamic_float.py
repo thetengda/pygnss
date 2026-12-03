@@ -193,7 +193,7 @@ def test_dynamic_huber_downweights_reference_in_code_only():
         a = normal.step(_time(t), _moving_links(t))
         b = robust.step(_time(t), _moving_links(t))
         assert a.ecef_m == b.ecef_m
-    links = _code_fault(_moving_links(12), "G01", 20)
+    links = _code_fault(_moving_links(12), "G01", 2.5)
     a = normal.step(_time(12), links)
     b = robust.step(_time(12), links)
     d = b.code_quality
@@ -204,7 +204,7 @@ def test_dynamic_huber_downweights_reference_in_code_only():
     assert dict(d.applied_weights)["G01"] == dict(d.downweighted)["G01"]
     assert b.new_arcs == a.new_arcs == ()
     assert b.phase_satellites == a.phase_satellites
-    assert dist(b.ecef_m, _trajectory(12)) < dist(a.ecef_m, _trajectory(12)) / 5
+    assert dist(b.ecef_m, _trajectory(12)) < dist(a.ecef_m, _trajectory(12)) / 2
 
 
 def test_dynamic_fde_refuses_to_drop_fourth_code_satellite():
@@ -245,7 +245,7 @@ def test_dynamic_code_quality_scores_do_not_depend_on_dd_reference():
     for t in range(9):
         links = _moving_links(t, phase=False)
         if t == 8:
-            links = _code_fault(links, "G01", 8)
+            links = _code_fault(links, "G01", 6)
         x = a.step(_time(t), rename(links, swapped=False))
         y = b.step(_time(t), rename(links, swapped=True))
     assert x.code_quality.action == y.code_quality.action == "downweighted"
@@ -419,3 +419,32 @@ def test_dynamic_seed_revalidates_sensitivity_after_exclusion():
     assert result.status == "seed_unverified"
     assert decision.applied_weights == ()
     assert result.ecef_m is None
+
+
+def test_huber_rejects_inconsistent_batch_without_refreshing_anchor():
+    """Multiple conflicting code faults must not keep a phase outage alive."""
+    solver = DynamicFloat(
+        BASE, dynamics=DynamicConfig(max_prediction_s=2), code_quality=CodeQualityConfig()
+    )
+    for t in range(12):
+        solver.step(_time(t), _moving_links(t))
+    truth = _trajectory(11)
+    for t in range(12, 15):
+        links = [
+            replace(link, code=replace(link.code, rover_code_m=link.code.rover_code_m + delta))
+            for link, delta in zip(
+                _moving_links(t, position=truth, phase=False),
+                (35, -35, 35, -35, 35, -35),
+                strict=True,
+            )
+        ]
+        result = solver.step(_time(t), links)
+        assert result.code_quality.action == (
+            "rejected_huber_consistency" if t < 14 else "rejected_unresolved"
+        )
+        assert result.code_quality.applied_weights == ()
+        assert result.status == ("prediction" if t < 14 else "seed_rejected")
+    recovered = solver.step(_time(15), _moving_links(15, position=truth))
+    assert recovered.status == "float"
+    assert recovered.code_anchor_age_s == 0
+    assert dist(recovered.ecef_m, truth) < 0.1

@@ -164,3 +164,14 @@ unmodified epoch's solution; with seed QC the displacement was 0.03 to
 0.74 m. These are displacements relative to the unmodified solution,
 not errors against reference truth. This test does not cover multiple
 simultaneous faults or demonstrate integrity in other geometries.
+
+
+### Replay with Huber whole-batch consistency gate
+
+At the default reweighted NIS limit of 12 per DD row, RTKFLT rejected
+210 Huber code batches. Original versus gated Huber had 6,511 versus
+6,334 reference-matched coordinates. Their 3D RMS on the same 6,334
+epochs was 6.532 versus 7.008 m. The gate prevents strongly inconsistent
+batches from renewing the code anchor; it is not an accuracy improvement
+on this route. Campus 01/02 retained 607/809 reference-matched coordinates
+after bounding corrected clock-tag pairing by 100 ns. QC is still opt-in.

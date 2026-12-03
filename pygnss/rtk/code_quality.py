@@ -19,6 +19,7 @@ class CodeQualityConfig:
     fde_min_separation: float = 0.5
     fde_max_mean_nis: float = 3.0
     seed_min_sensitivity_per_m: float = 0.10
+    huber_max_mean_nis: float = 12.0
 
     def __post_init__(self):
         """Check the policy and positive, finite thresholds (seed sensitivity in 1/m)."""
@@ -28,6 +29,7 @@ class CodeQualityConfig:
             not isfinite(v) or v <= 0
             for v in (
                 self.huber_cutoff,
+                self.huber_max_mean_nis,
                 self.fde_cutoff,
                 self.fde_min_separation,
                 self.fde_max_mean_nis,
@@ -59,6 +61,7 @@ class CodeQualityDecision:
     tested_satellites: tuple[str, ...] = ()
     seed_sensitivity_per_m: tuple[tuple[str, float], ...] = ()
     weak_seed_satellites: tuple[str, ...] = ()
+    reweighted_nis: float | None = None
 
     @property
     def applied_weights(self) -> tuple[tuple[str, float], ...]:
@@ -107,7 +110,10 @@ def _screen_code(config, links, p, make_batch, accept):
     Huber inflates each affected SD variance v_i (m^2) to v_i/w_i,
     w_i=min(1,k/|z_i|), and rebuilds R_ij=v_ref+delta_ij*v_i without
     rerunning the state update. Reject the code batch if a weight
-    underflows to zero or the inflated R is non-finite.
+    underflows to zero or the inflated R is non-finite. Before applying
+    the batch, require nu^T (H P H^T + R_Huber)^-1 nu / m no larger than
+    huber_max_mean_nis, with m double differences. This is a consistency
+    gate, not a calibrated chi-square test after data-dependent weighting.
     FDE considers each single SD fault. In
     the linearized model the squared score is the reduction in NIS
     when fitting that fault (equivalent to removing its satellite and
@@ -127,6 +133,10 @@ def _screen_code(config, links, p, make_batch, accept):
             (i, config.huber_cutoff / abs(z)) for i, z in scores if abs(z) > config.huber_cutoff
         )
         if not weights:
+            if nis / len(rows) > config.huber_max_mean_nis:
+                return None, replace(
+                    nominal, action="rejected_huber_consistency", reweighted_nis=nis
+                )
             return (h, rows, r), nominal
         sd = {i: link.code.sd_variance_m2 for i, link in links.items()}
         numerical_rejection = replace(nominal, action="rejected_numerical", downweighted=weights)
@@ -142,7 +152,11 @@ def _screen_code(config, links, p, make_batch, accept):
             return None, numerical_rejection
         if not accept(h, r):
             return None, replace(nominal, action="rejected_geometry", downweighted=weights)
-        return (h, rows, r), replace(nominal, action="downweighted", downweighted=weights)
+        reweighted_nis, _ = score_innovation(p, h, [row.residual_m for row in rows], r, ())
+        decision = replace(nominal, reweighted_nis=reweighted_nis, downweighted=weights)
+        if not isfinite(reweighted_nis) or reweighted_nis / len(rows) > config.huber_max_mean_nis:
+            return None, replace(decision, action="rejected_huber_consistency")
+        return (h, rows, r), replace(decision, action="downweighted")
 
     if abs(score) <= config.fde_cutoff:
         if nis / len(rows) > config.fde_max_mean_nis:

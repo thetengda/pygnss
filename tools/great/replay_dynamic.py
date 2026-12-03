@@ -77,7 +77,7 @@ def _write_segment(src, dst, day, start, end, *, write_header):
             raise ValueError("incomplete RINEX epoch")
         if epoch_day != day or seconds < start:
             continue
-        if event in (0, 1):
+        if event in (0, 1, 6):
             lines = [
                 line[:3]
                 + "".join(
@@ -91,9 +91,6 @@ def _write_segment(src, dst, day, start, end, *, write_header):
             header = header[:32] + f"{len(lines):3d}" + header[35:]
         elif event == 4:
             raise ValueError("header changes during this replay are not supported")
-        elif event == 6:
-            # This diagnostic input adapter does not rewrite special slip-record layouts.
-            raise ValueError("explicit RINEX cycle-slip records are not supported")
         dst.write(header)
         dst.writelines(lines)
 
@@ -270,6 +267,7 @@ def main():
                 "action",
                 "reference",
                 "nis",
+                "reweighted_nis",
                 "stage",
                 "residual_dof",
                 "postfit_chi_square",
@@ -304,6 +302,7 @@ def main():
                         d.action,
                         d.reference_satellite,
                         d.nis,
+                        d.reweighted_nis,
                         d.stage,
                         d.residual_dof,
                         d.postfit_chi_square,

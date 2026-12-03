@@ -17,7 +17,7 @@ for result in results:
 
 - The base antenna reference point is required in ECEF meters. The initial
   rover position defaults to the base; do not use this for a distant rover.
-- The input adapter uses RINEX 2 C1 or RINEX 3/4 C1C. It matches exact GPST
+- The input adapter uses RINEX 2 C1 or RINEX 3/4 C1C. It matches normalized GPST
   epoch labels and omits unpaired epochs, without smoothing or extrapolation.
   Non-GPST data and RINEX observation scale factors are not supported.
 - For each common satellite, select an in-fit GPS LNAV record first, then
@@ -90,6 +90,23 @@ used only for evaluation.
 
 See the [Zimmerwald experiment record](zimmerwald-2025-001.md) for the
 reproduction commands and results.
+
+### Receiver clock offsets and explicit slip records
+
+Before epoch pairing, a reported unapplied receiver clock offset
+`dt` is subtracted from the GPST time tag, `c*dt` from GPS L1 code,
+and `f_L1*dt` from GPS L1 phase. Inputs declaring that the correction
+is already applied are not corrected again. Doppler is unchanged.
+Tags without a correction still require an exact match. If either
+station was corrected, allow up to 100 ns (one 7-decimal RINEX epoch
+tag unit) for text quantization. Evaluate each satellite state at
+its own corrected receive time.
+For phase processing, the first explicit L1C slip-count record
+(RINEX flag 6) in each station stream emits a diagnostic. Its counts
+may already have been repaired, so they are not used as observations,
+subtracted again or used alone to restart arcs.
+See [RINEX 3.04](https://files.igs.org/pub/data/format/rinex304.pdf),
+Table 1 and Appendix A14.
 
 ## GPS L1 static integer fixing
 
@@ -233,6 +250,11 @@ geometry and consistent scores in the retained batch. The reduced NIS
 must improve and be at most 3 per measurement. Unresolved rejected
 code updates do not block a usable phase update. Nonrepresentable
 Huber weights or inflated covariance reject only the code batch.
+After Huber reweighting, the dimensionless whole-batch statistic
+`v^T (H P^- H^T + R_huber)^-1 v / m` must not exceed
+`huber_max_mean_nis` (default 12, with `m` DD rows). Rejected
+batches do not refresh the last accepted code time. This is an
+engineering gate, not a chi-square test calibrated after reweighting.
 
 When code QC is on, the solution reports `code_anchor_age_s`, elapsed GPST
 seconds since the last accepted code update or WLS seed. A carrier update

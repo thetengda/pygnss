@@ -1,10 +1,13 @@
 """RINEX entry point for synchronous GPS L1 code double-difference positioning."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from decimal import Decimal
 from math import isfinite, radians, sin
+from warnings import warn
 
 from pygnss import gnssio
 from pygnss.frontend.gps import GPS_L1_WAVELENGTH_M, C, GpsLnav, gps_seconds
+from pygnss.gnssio import Epoch
 from pygnss.gnssio.formats.rinex import RinexData
 
 from ._float_filter import FloatSolution, PhaseLink
@@ -15,10 +18,12 @@ from .engine import CodeLink, CodeSolution, Ecef, elevation_deg, solve_code_epoc
 from .static_fixed import DEFAULT_FIX, FixConfig, StaticFixed, StaticFixSolution
 from .static_float import StaticFloat
 
+_CLOCK_TAG_QUANTIZATION_S = Decimal("0.0000001")
+
 
 @dataclass(frozen=True, slots=True)
 class CodeConfig:
-    """GPS L1 defaults: exact epoch matching, 10 degree mask, and 1 m zenith code sigma."""
+    """GPS L1 defaults: 10 degree elevation mask and 1 m zenith code sigma."""
 
     min_elevation_deg: float = 10.0
     zenith_sigma_m: float = 1.0
@@ -38,18 +43,79 @@ def _load(source, kind):
     return parsed
 
 
-def _epochs(obs):
+def _correct_receiver_clock(row, instant, offset):
+    """Normalize GPST, GPS L1 code and phase from one raw receiver epoch.
+
+    Per RINEX 3.04 Table 1, t=t_raw-dt (exact Decimal GPST s),
+    P=P_raw-c*dt (m), L=L_raw-(c/lambda_L1)*dt (cycles).
+    Apply only for an unapplied, nonzero reported offset. D1C (Hz) and
+    missing values/LLI are unchanged. This builds a private RTK view;
+    the RINEX source records are not mutated.
+    """
+    instant -= offset
+    week, tow = divmod(instant, 604800)
+    epoch = Epoch.from_week_tow(int(week), tow)
+    code_m = float(offset) * C
+    phase_cycles = float(offset) * (C / GPS_L1_WAVELENGTH_M)
+    corrections = {"C1": code_m, "C1C": code_m, "L1C": phase_cycles}
+    satellites = tuple(
+        replace(
+            sat,
+            signals=tuple(
+                replace(obs, value=obs.value - corrections[obs.code])
+                if obs.code in corrections and not obs.is_missing
+                else obs
+                for obs in sat.signals
+            ),
+        )
+        if sat.satellite.startswith("G")
+        else sat
+        for sat in row.satellites
+    )
+    return instant, replace(row, epoch=epoch, satellites=satellites)
+
+
+def _epochs(obs, *, track_phase=False, station):
+    """Yield strictly increasing corrected GPST observations; report explicit slips."""
     previous = None
-    for row in obs:
+    clock_applied = obs.header.clock_offsets_applied
+    warned = False
+    for row in obs.observations:
         if row.epoch is None or row.flag not in (0, 1):
-            if any(rec.label == "SYS / SCALE FACTOR" for rec in row.event_records):
-                raise ValueError("RINEX observation scale-factor updates are not supported")
+            for rec in row.event_records:
+                if rec.label == "SYS / SCALE FACTOR":
+                    raise ValueError("RINEX observation scale-factor updates are not supported")
+                if rec.label == "RCV CLOCK OFFS APPL":
+                    clock_applied = int(rec.value)
+            if track_phase and row.is_cycle_slip_record and not warned:
+                affected = tuple(
+                    sat.satellite
+                    for sat in row.satellites
+                    if sat.satellite.startswith("G")
+                    and any(
+                        signal.code == "L1C" and not signal.is_missing for signal in sat.signals
+                    )
+                )
+                if affected:
+                    warn(
+                        f"{station} RINEX flag 6 reports GPS L1C slip counts for "
+                        f"{', '.join(affected)} at {row.epoch}; counts may already be repaired "
+                        "and are not applied to phase or used alone to restart arcs",
+                        RuntimeWarning,
+                        stacklevel=2,
+                    )
+                    warned = True
             continue
+        if clock_applied not in (None, 0, 1):
+            raise ValueError("RINEX RCV CLOCK OFFS APPL must be 0 or 1")
         instant = gps_seconds(row.epoch)
+        corrected = clock_applied != 1 and bool(row.receiver_clock_offset_s)
+        if corrected:
+            instant, row = _correct_receiver_clock(row, instant, row.receiver_clock_offset_s)
         if previous is not None and instant <= previous:
-            raise ValueError("RINEX observation epochs must be strictly increasing")
+            raise ValueError("corrected RINEX observation epochs must be strictly increasing")
         previous = instant
-        yield instant, row
+        yield instant, row, corrected
 
 
 def _codes(epoch, signal):
@@ -80,8 +146,9 @@ def run_rinex(
     """Solve matched GPST epochs from GPS C1 (v2) or C1C (v3/v4) codes.
 
     Supply base antenna-reference ECEF in meters. The optional initial
-    rover XYZ defaults to base XYZ. Pair epochs at t_r = t_b; unpaired
-    epochs are omitted. Among LNAV records satisfying
+    rover XYZ defaults to base XYZ. Pair epochs at t_r = t_b (within
+    1e-7 s if a receiver clock correction was applied). Unpaired epochs
+    are omitted. Among LNAV records satisfying
     |t_r - Toe_abs| <= fit_half_s, choose the closest Toe_abs, breaking
     ties with the newest Toc. Omit the satellite if the selected record
     reports nonzero health. Correct each station's code independently:
@@ -273,19 +340,30 @@ def _dopplers(epoch):
 
 
 def _paired_epochs(rover, base, *, track_phase, phase_tracking):
-    """Join exact GPST; forward per-receiver arc events across unmatched epochs."""
-    rovers, bases = iter(_epochs(rover)), iter(_epochs(base))
+    """Join GPST tags and forward phase events across unmatched observations.
+
+    Require exact equality except after a reported clock correction, when
+    |t_rover - t_base| <= 1e-7 s accounts for epoch-tag quantization.
+    Keep the actual corrected time of each station for its satellite state.
+    """
+    rovers = _epochs(rover, track_phase=track_phase, station="rover")
+    bases = _epochs(base, track_phase=track_phase, station="base")
     r_item, b_item = next(rovers, None), next(bases, None)
     trackers = [_ReceiverPhase(*phase_tracking) for _ in range(2)] if phase_tracking else ()
     reset = False
     broken = {}
     priority = {"gap": 0, "phase_gap": 1, "doppler_slip": 2, "lli": 3}
     while r_item is not None and b_item is not None:
-        rt, r = r_item
-        bt, b = b_item
+        rt, r, r_corrected = r_item
+        bt, b, b_corrected = b_item
+        paired = rt == bt or (
+            (r_corrected or b_corrected) and abs(rt - bt) <= _CLOCK_TAG_QUANTIZATION_S
+        )
         consistent = [set(), set()]
         if track_phase:
-            for side, (row, time, consumed) in enumerate(((r, rt, rt <= bt), (b, bt, bt <= rt))):
+            for side, (row, time, consumed) in enumerate(
+                ((r, rt, paired or rt < bt), (b, bt, paired or bt < rt))
+            ):
                 if not consumed:
                     continue
                 reset |= row.flag == 1
@@ -303,13 +381,13 @@ def _paired_epochs(rover, base, *, track_phase, phase_tracking):
                 for sat, kind in events.items():
                     if sat not in broken or priority[kind] > priority[broken[sat]]:
                         broken[sat] = kind
-        if rt == bt:
-            yield rt, r, b, reset, broken, (consistent[0] & consistent[1]) - broken.keys()
+        if paired:
+            yield rt, bt, r, b, reset, broken, (consistent[0] & consistent[1]) - broken.keys()
             reset = False
             broken = {}
-        if rt <= bt:
+        if paired or rt < bt:
             r_item = next(rovers, None)
-        if bt <= rt:
+        if paired or bt < rt:
             b_item = next(bases, None)
 
 
@@ -356,9 +434,9 @@ def _epoch_links(
         eph.setdefault(lnav.satellite, []).append(lnav)
     if not eph:
         raise ValueError("no usable GPS LNAV ephemerides")
-    for instant, r, b, reset, broken, consistent in _paired_epochs(
-        rover.observations,
-        base.observations,
+    for instant, base_instant, r, b, reset, broken, consistent in _paired_epochs(
+        rover,
+        base,
         track_phase=phase_sigma is not None,
         phase_tracking=phase_tracking,
     ):
@@ -374,7 +452,7 @@ def _epoch_links(
             if chosen.sv_health != 0:
                 continue
             r_state = chosen.at_code_transmit(instant, r_codes[sat])
-            b_state = chosen.at_code_transmit(instant, b_codes[sat])
+            b_state = chosen.at_code_transmit(base_instant, b_codes[sat])
             r_el = elevation_deg(nominal_rover, r_state.ecef_m)
             b_el = elevation_deg(base_ecef, b_state.ecef_m)
             if min(r_el, b_el) < config.min_elevation_deg:
