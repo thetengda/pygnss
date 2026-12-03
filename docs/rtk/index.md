@@ -147,3 +147,57 @@ Outputs distinguish partial_fixed and fixed. The two references can
 differ: solution.reference_satellite describes the residual basis, while
 integer_reference_satellite describes integer_ambiguities. No integer is
 fed back into the forward filter.
+
+## GPS L1 dynamic float
+
+```python
+from pygnss.rtk import DynamicConfig, run_dynamic_float
+
+trajectory = run_dynamic_float(
+    "rover.rnx", "base.rnx", "broadcast.nav",
+    base_ecef=(-2267761.0442, 5009370.8908, 3220970.5961),
+    dynamics=DynamicConfig(),
+)
+for row in trajectory:
+    print(row.epoch, row.status, row.ecef_m, row.velocity_ecef_mps)
+```
+
+Forward-only GPS C1C/L1C on RINEX 3/4, with a fixed base and a moving rover.
+The first usable code DD least-squares solution initializes ECEF position.
+Velocity starts at zero with a 10 m/s one-axis standard deviation, and
+is inferred from subsequent updates; Doppler is not used. Coordinates in
+the reference trajectory are never passed to the solver.
+
+The state is ECEF XYZ (m), Vxyz (m/s), and real-valued DD biases (m).
+For GPST interval dt, X(t+dt) = X(t)+V(t)dt and the mean velocity and
+surviving biases stay constant. The acceleration PSD q defaults to
+1 m²/s³ and yields per-axis process covariance blocks q dt³/3,
+q dt²/2, q dt (position, position/velocity, velocity). Position,
+velocity and ambiguity cross-covariances are retained when the reference
+changes. Code and carrier phase use full DD covariance. Rover elevation
+weights use the most recent measurement-updated position.
+
+- Each code and carrier batch needs at least four links and a full-rank,
+  sufficiently conditioned ECEF XYZ Jacobian after whitening by its DD
+  covariance, using the same QR criteria as the code WLS. The carrier
+  check is geometric only; it does not establish joint instantaneous
+  observability with freely estimated ambiguities.
+- `float`: an accepted phase update; this does not imply convergence. `code_update`: no accepted phase batch
+  but code coordinates were seeded or updated. `prediction`: no
+  measurement update. More than 10 seconds since the last measurement
+  update requires a fresh code seed; no stale coordinate is reported
+  if that seed fails. This timeout must exceed the normal data cadence.
+  Unpaired epochs are not output or filled in. If motion prediction
+  produces a non-finite state or covariance, it raises `ValueError`
+  and leaves the previous epoch intact.
+- Loss of lock, half-cycle flags, missing links and phase gaps retire
+  affected arcs. The stationary-anchor slip detector is deliberately
+  disabled in moving mode to avoid treating rover motion as phase jumps.
+  Unflagged slips are not independently detected in this version.
+- This first implementation has no AR, fix-and-hold, backward smoothing,
+  robust fault exclusion, dual-frequency ionosphere handling or independent
+  velocity observations. Use the position error, not just the output
+  status, to evaluate results.
+
+See the [GREAT dynamic float experiment](great-dynamic-float.md) for
+matched-epoch short-baseline results, limitations and replay commands.

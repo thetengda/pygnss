@@ -7,7 +7,8 @@ from pygnss.backend.integer import integer_least_squares
 from pygnss.backend.kalman import _cholesky, _solve_spd
 from pygnss.frontend.gps import GPS_L1_WAVELENGTH_M
 
-from .static_float import FloatSolution, StaticFloat
+from ._float_filter import FloatSolution
+from .static_float import StaticFloat
 
 
 @dataclass(frozen=True, slots=True)

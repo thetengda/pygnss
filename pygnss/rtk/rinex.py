@@ -7,9 +7,11 @@ from pygnss import gnssio
 from pygnss.frontend.gps import GPS_L1_WAVELENGTH_M, C, GpsLnav, gps_seconds
 from pygnss.gnssio.formats.rinex import RinexData
 
+from ._float_filter import FloatSolution, PhaseLink
+from .dynamic_float import DEFAULT_DYNAMICS, DynamicConfig, DynamicFloat, DynamicFloatSolution
 from .engine import CodeLink, CodeSolution, Ecef, elevation_deg, solve_code_epoch
 from .static_fixed import DEFAULT_FIX, FixConfig, StaticFixed, StaticFixSolution
-from .static_float import FloatSolution, PhaseLink, StaticFloat
+from .static_float import StaticFloat
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,7 +123,42 @@ def run_static_float(
     Use RINEX 3/4 and supply base antenna-reference ECEF in meters.
     """
     solver = StaticFloat(base_ecef, max_gap_s=max_gap_s, slip_threshold_m=slip_threshold_m)
-    return _run_static(solver, rover_obs, base_obs, nav, initial_ecef, config, phase_zenith_sigma_m)
+    return _run_relative(
+        solver, rover_obs, base_obs, nav, initial_ecef, config, phase_zenith_sigma_m
+    )
+
+
+def run_dynamic_float(
+    rover_obs,
+    base_obs,
+    nav,
+    *,
+    base_ecef: Ecef,
+    initial_ecef: Ecef | None = None,
+    config: CodeConfig = CodeConfig(),
+    phase_zenith_sigma_m: float = 0.005,
+    max_gap_s: float = 45.0,
+    dynamics: DynamicConfig = DEFAULT_DYNAMICS,
+) -> tuple[DynamicFloatSolution, ...]:
+    """Track a moving rover from synchronized GPS C1C/L1C RINEX 3/4.
+
+    Supply fixed base ECEF meters; the optional initial rover coordinate
+    is only a geometry hint, not a truth constraint. The forward filter
+    uses near-constant ECEF velocity with white acceleration. No AR,
+    Doppler or smoothing. Returns only matched observation epochs, with
+    separate labels for phase updates, code updates and prediction only.
+    """
+    solver = DynamicFloat(base_ecef, dynamics=dynamics, max_gap_s=max_gap_s)
+    return _run_relative(
+        solver,
+        rover_obs,
+        base_obs,
+        nav,
+        initial_ecef,
+        config,
+        phase_zenith_sigma_m,
+        follow_rover=True,
+    )
 
 
 def run_static_fixed(
@@ -146,26 +183,47 @@ def run_static_fixed(
     No fix-and-hold or inter-epoch integer constraints are applied.
     """
     solver = StaticFixed(base_ecef, fix=fix, max_gap_s=max_gap_s, slip_threshold_m=slip_threshold_m)
-    return _run_static(solver, rover_obs, base_obs, nav, initial_ecef, config, phase_zenith_sigma_m)
+    return _run_relative(
+        solver, rover_obs, base_obs, nav, initial_ecef, config, phase_zenith_sigma_m
+    )
 
 
-def _run_static(solver, rover_obs, base_obs, nav, initial_ecef, config, phase_zenith_sigma_m):
+def _run_relative(
+    solver,
+    rover_obs,
+    base_obs,
+    nav,
+    initial_ecef,
+    config,
+    phase_zenith_sigma_m,
+    *,
+    follow_rover=False,
+):
     if not isfinite(phase_zenith_sigma_m) or phase_zenith_sigma_m <= 0:
         raise ValueError("phase zenith sigma must be finite and positive")
     base_ecef = solver.base
     position = base_ecef if initial_ecef is None else initial_ecef
-    return tuple(
-        solver.step(r.epoch, links, initial_ecef=position, reset=reset)
-        for r, links, reset in _epoch_links(
-            rover_obs,
-            base_obs,
-            nav,
-            base_ecef,
-            position,
-            config,
-            phase_sigma=phase_zenith_sigma_m,
-        )
-    )
+    hint = position
+    results = []
+
+    def current_hint():
+        return hint
+
+    for r, links, reset in _epoch_links(
+        rover_obs,
+        base_obs,
+        nav,
+        base_ecef,
+        position,
+        config,
+        phase_sigma=phase_zenith_sigma_m,
+        rover_hint=current_hint if follow_rover else None,
+    ):
+        result = solver.step(r.epoch, links, initial_ecef=hint, reset=reset)
+        results.append(result)
+        if follow_rover and result.ecef_m is not None and result.status != "prediction":
+            hint = result.ecef_m
+    return tuple(results)
 
 
 def _phases(epoch):
@@ -215,7 +273,9 @@ def _paired_epochs(rover, base, *, track_phase):
             b_item = next(bases, None)
 
 
-def _epoch_links(rover_obs, base_obs, nav, base_ecef, position, config, *, phase_sigma=None):
+def _epoch_links(
+    rover_obs, base_obs, nav, base_ecef, position, config, *, phase_sigma=None, rover_hint=None
+):
     """Yield common GPS links with corrected code and optional corrected SD phase.
 
     Code P_corr = P + c*dt_sv,L1. Phase SD in meters is
@@ -223,6 +283,8 @@ def _epoch_links(rover_obs, base_obs, nav, base_ecef, position, config, *, phase
     in cycles. The TGD subtracted in the L1 code clock cancels between
     receivers because both use the same ephemeris. For each type,
     var_SD = sigma0^2*(1/sin(el_r)^2 + 1/sin(el_b)^2), in m^2.
+    Compute rover elevation at the supplied ECEF hint (m), which may be
+    the last measurement-updated position for a moving rover.
     """
     rover = _load(rover_obs, "O")
     base = _load(base_obs, "O")
@@ -233,7 +295,7 @@ def _epoch_links(rover_obs, base_obs, nav, base_ecef, position, config, *, phase
         signals.append("C1" if f.version.startswith("2.") else "C1C")
         gps_types = f.header.observation_types.get("G", f.header.observation_types.get("*", ()))
         if phase_sigma is not None and (signals[-1] != "C1C" or "L1C" not in gps_types):
-            raise ValueError("static float requires GPS C1C/L1C RINEX 3/4 observations")
+            raise ValueError("phase positioning requires GPS C1C/L1C RINEX 3/4 observations")
         if signals[-1] not in gps_types:
             raise ValueError(f"GPS L1 C/A observation {signals[-1]} is not declared")
     eph = {}
@@ -251,6 +313,7 @@ def _epoch_links(rover_obs, base_obs, nav, base_ecef, position, config, *, phase
         r_codes, b_codes = _codes(r, signals[0]), _codes(b, signals[1])
         r_phase, b_phase = (_phases(r), _phases(b)) if phase_sigma is not None else ({}, {})
         links = []
+        nominal_rover = position if rover_hint is None else rover_hint()
         for sat in sorted(r_codes.keys() & b_codes.keys() & eph.keys()):
             candidates = [x for x in eph[sat] if abs(instant - x.toe_s) <= x.fit_half_s]
             if not candidates:
@@ -260,7 +323,7 @@ def _epoch_links(rover_obs, base_obs, nav, base_ecef, position, config, *, phase
                 continue
             r_state = chosen.at_code_transmit(instant, r_codes[sat])
             b_state = chosen.at_code_transmit(instant, b_codes[sat])
-            r_el = elevation_deg(position, r_state.ecef_m)
+            r_el = elevation_deg(nominal_rover, r_state.ecef_m)
             b_el = elevation_deg(base_ecef, b_state.ecef_m)
             if min(r_el, b_el) < config.min_elevation_deg:
                 continue

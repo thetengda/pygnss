@@ -3,7 +3,14 @@ from math import cos, dist, sin, sqrt
 import pytest
 
 from pygnss.gnssio import Epoch, TimeSystem
-from pygnss.rtk import CodeConfig, FixConfig, run_rinex, run_static_fixed, run_static_float
+from pygnss.rtk import (
+    CodeConfig,
+    FixConfig,
+    run_dynamic_float,
+    run_rinex,
+    run_static_fixed,
+    run_static_float,
+)
 from pygnss.rtk.engine import CodeLink, solve_code_epoch
 
 BASE = (6378137.0, 0.0, 0.0)
@@ -229,3 +236,20 @@ def test_unpaired_half_cycle_restarts_arc_before_integer_fix(tmp_path, station, 
     ]
     assert dict(results[3].float_solution.new_arcs) == {"G01": "lli"}
     assert results[3].ar_status == results[4].ar_status == "arc_age"
+
+
+def test_rinex_dynamic_float_returns_matched_velocity_and_retires_lli_arc(tmp_path):
+    paths = _rinex_pair(
+        tmp_path,
+        rover_seconds=(0, 5, 8, 10, 15),
+        base_seconds=(0, 5, 8, 15),
+        event=("rover", "lli"),
+        with_phase=True,
+    )
+    solutions = run_dynamic_float(*paths, base_ecef=BASE)
+    assert [sol.epoch.second for sol in solutions] == [0, 5, 8, 15]
+    assert all(sol.status == "float" for sol in solutions)
+    assert solutions[-1].new_arcs == (("G01", "lli"),)
+    assert solutions[-1].ecef_m == pytest.approx(ROVER, rel=0, abs=0.02)
+    assert solutions[-1].velocity_ecef_mps == pytest.approx((0, 0, 0), abs=0.02)
+    assert all(row[i] > 0 for i, row in enumerate(solutions[-1].velocity_covariance_m2_s2))

@@ -48,8 +48,10 @@ def update(x, p, h, v, r):
     """Update state and covariance using a linearized innovation (observed minus modeled).
 
     P is the prior covariance, H is the model Jacobian, R the SPD observation
-    covariance. Shapes are n, n*n, m*n, m, and m*m. For XYZ and bias states
-    in meters, P and R are m^2, H dimensionless and v in meters.
+    covariance. Shapes are n, n*n, m*n, m, and m*m. Innovations v are
+    in meters and R is in m^2. State covariance P_ij has the product of
+    the units of x_i and x_j (meters or m/s), and H_ij has units of
+    meters per unit of state j.
 
         S = H P H^T + R; K = P H^T S^(-1)
         x_new = x + K v
