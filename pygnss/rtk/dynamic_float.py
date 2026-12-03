@@ -7,7 +7,7 @@ from math import isfinite
 from pygnss.backend.wls import WeakGeometryError, weighted_least_squares
 
 from ._float_filter import FloatSolution, _FloatFilter
-from .code_quality import CodeQualityDecision, _screen_code
+from .code_quality import CodeQualityDecision, _screen_code, _screen_seed
 from .engine import Ecef
 
 
@@ -44,8 +44,8 @@ class DynamicFloatSolution(FloatSolution):
     doppler_checks gives (satellite, status) for modeled phase links.
     'consistent' means both receiver tests passed; 'slip' is a Doppler
     arc break at either receiver. Other links are 'unverified'.
-    code_quality describes optional prefit screening; None means off
-    or not applicable (including startup and insufficient code links).
+    code_quality describes seed postfit or tracking prefit screening.
+    None means disabled or not applicable to a tracking epoch.
     With code QC on, code_anchor_age_s is GPST seconds since the last
     accepted code update or WLS seed. 'phase_only' uses a recent anchor
     without fresh code; 'stale_code' withholds position and velocity.
@@ -76,6 +76,17 @@ class DynamicFloat(_FloatFilter):
         self.code_decision = None
         self._last_code_anchor = None
         self._accepted_code = False
+
+    def _solve_seed(self, epoch, links, initial_ecef):
+        """When code QC is enabled, validate a seed before changing state."""
+        solve = super()._solve_seed
+        nominal = solve(epoch, links, initial_ecef)
+        if self.code_quality is None:
+            return nominal
+        seed, self.code_decision = _screen_seed(
+            self.code_quality, nominal, links, lambda subset: solve(epoch, subset, initial_ecef)
+        )
+        return seed
 
     def _seed_motion(self, code):
         """Initialize position from code WLS, V=0, P_vv=sigma_v^2 I.

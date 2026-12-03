@@ -226,6 +226,10 @@ class _FloatFilter:
     def _prepare_epoch(self, instant):
         """Use the static identity prediction x-=x, P-=P (Q=0)."""
 
+    def _solve_seed(self, epoch, links, initial_ecef):
+        """Find a code WLS seed without committing any filter state."""
+        return solve_code_epoch(epoch, links, base_ecef=self.base, initial_ecef=initial_ecef)
+
     def _seed_motion(self, code):
         """Initialize ECEF XYZ (m) and its m^2 covariance from the code solution."""
         self.x = list(code.ecef_m)
@@ -263,11 +267,8 @@ class _FloatFilter:
         self._prepare_epoch(instant)
         seed = self.x is None
         if seed:
-            code = solve_code_epoch(
-                epoch,
-                (o.code for o in links.values()),
-                base_ecef=self.base,
-                initial_ecef=initial_ecef or self.base,
+            code = self._solve_seed(
+                epoch, tuple(o.code for o in links.values()), initial_ecef or self.base
             )
             if code.ecef_m is None:
                 self.last_time = instant

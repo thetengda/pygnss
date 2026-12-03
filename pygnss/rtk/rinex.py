@@ -153,9 +153,8 @@ def run_dynamic_float(
     DopplerSlipConfig to enable this check; by default use LLI and gaps.
     No AR or smoothing. Returns matched epochs, with separate labels for
     phase updates, code updates and prediction only. Pass a
-    CodeQualityConfig to screen tracked code updates and withhold
-    coordinates when the code anchor expires. Cold starts and
-    reinitializations still use the ordinary code WLS.
+    CodeQualityConfig to validate WLS seeds, screen tracked code updates,
+    and withhold coordinates when the code anchor expires.
     """
     solver = DynamicFloat(
         base_ecef, dynamics=dynamics, max_gap_s=max_gap_s, code_quality=code_quality

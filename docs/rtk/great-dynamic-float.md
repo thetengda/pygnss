@@ -127,7 +127,7 @@ real-valued ambiguities; a float label alone does not ensure reliable
 position during sustained pseudorange rejection. Do not enable this
 single-satellite FDE gate by default.
 
-### Replay after code-anchor expiry
+### Replay with code-anchor expiry, before seed QC
 
 On RTKFLT the same FDE settings now withhold coordinates at 459 epochs
 without a fresh code anchor, including the former 347.260 m peak at
@@ -135,10 +135,32 @@ without a fresh code anchor, including the former 347.260 m peak at
 Reference-matched coordinates fall from 6,511 to 6,052; the maximum
 3D error among the remaining coordinates is 45.645 m. This is an output
 availability trade-off, not a correction of the withheld coordinates.
-The cold-start/restart WLS is still not screened by the tracked code QC.
+In this historical replay, the cold-start/restart WLS was not screened.
 
 On the 6,049 common epochs that also have independent code WLS, 3D RMS
 is 7.784 m with QC off, 5.788 m with Huber and 5.716 m with FDE (rounded).
 Huber has no loss of reference-matched epochs on the three replays.
 Withheld coordinates are not fed back as the RINEX replay's next geometry
 hint; retained RTKFLT FDE errors can therefore also change slightly.
+
+
+### Replay with seed QC enabled
+
+Seed diagnostics use `stage=seed`, `residual_dof` and `postfit_chi_square`
+instead of the tracking NIS. `seed_sensitivity_per_m` is the original
+postfit sensitivity; `weak_seed_satellite` flags a satellite that
+prevented validation in the original or refitted batch.
+Before the per-satellite sensitivity floor, both tracked-code modes
+accepted the first seed on all three natural GREAT replays. With the
+default floor of 0.10 1/m, Campus 01 first initializes at 02:00:07 GPST
+instead of 02:00:00. The seven deferred epochs precede the reference
+overlap. Campus 02 and RTKFLT pass their original first seed.
+
+As a controlled stress test, add either +35 m or -35 m to one rover
+pseudorange at a time in the first RTKFLT epoch (eight GPS satellites).
+The seed gate identified and excluded the injected satellite in all
+16 trials. The faulty unscreened solution moved 9.57 to 40.64 m from the
+unmodified epoch's solution; with seed QC the displacement was 0.03 to
+0.74 m. These are displacements relative to the unmodified solution,
+not errors against reference truth. This test does not cover multiple
+simultaneous faults or demonstrate integrity in other geometries.

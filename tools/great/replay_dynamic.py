@@ -270,6 +270,11 @@ def main():
                 "action",
                 "reference",
                 "nis",
+                "stage",
+                "residual_dof",
+                "postfit_chi_square",
+                "seed_sensitivity_per_m",
+                "weak_seed_satellite",
                 "excluded",
                 "satellite",
                 "score",
@@ -287,7 +292,10 @@ def main():
             t = e.hour * 3600 + e.minute * 60 + e.second
             proposed = dict(d.downweighted)
             applied = dict(d.applied_weights)
-            for sat, score in d.scores or (("", None),):
+            scores = dict(d.scores)
+            sensitivity = dict(d.seed_sensitivity_per_m)
+            satellites = d.tested_satellites or tuple(scores) or ("",)
+            for sat in satellites:
                 writer.writerow(
                     (
                         t,
@@ -296,9 +304,14 @@ def main():
                         d.action,
                         d.reference_satellite,
                         d.nis,
+                        d.stage,
+                        d.residual_dof,
+                        d.postfit_chi_square,
+                        sensitivity.get(sat),
+                        int(sat in d.weak_seed_satellites) if sat and d.stage == "seed" else None,
                         d.excluded_satellite,
                         sat,
-                        score,
+                        scores.get(sat),
                         result.code_anchor_age_s,
                         int(sat in applied) if sat else None,
                         proposed.get(sat),

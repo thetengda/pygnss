@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from decimal import Decimal
-from math import dist, isfinite, sqrt
+from math import cos, dist, isfinite, sin, sqrt, tau
 
 import pytest
 from test_rtk_static_float import BASE, SAT, _range, _time
@@ -297,3 +297,125 @@ def test_dynamic_huber_unrepresentable_weights_reject_code_and_continue():
     next_result = solver.step(_time(2), _moving_links(2))
     assert next_result.ecef_m is not None
     assert next_result.new_arcs == ()
+
+
+@pytest.mark.parametrize("method", ["huber", "fde"])
+@pytest.mark.parametrize("satellite", ["G01", "G03"])
+def test_dynamic_seed_excludes_code_fault_without_discarding_phase(method, satellite):
+    """Cold-start screening uses redundant code without dropping valid carrier."""
+    solver = DynamicFloat(BASE, code_quality=CodeQualityConfig(method=method))
+    result = solver.step(_time(0), _code_fault(_moving_links(0), satellite, 35))
+    assert result.status == "float"
+    assert result.code_quality.stage == "seed"
+    assert result.code_quality.action == "excluded"
+    assert result.code_quality.excluded_satellite == satellite
+    assert result.code_quality.residual_dof == 2
+    assert satellite not in dict(result.code_quality.applied_weights)
+    assert satellite in result.phase_satellites
+    assert result.code_anchor_age_s == 0
+    assert dist(result.ecef_m, _trajectory(0)) < 0.1
+
+
+def test_dynamic_seed_needs_redundancy_and_resumes_from_clean_redundant_code():
+    """A solvable four-satellite seed is not validated and cannot start tracking."""
+    links = _moving_links(0, drop=(5, 6))
+    assert DynamicFloat(BASE).step(_time(0), links).ecef_m is not None
+    solver = DynamicFloat(BASE, code_quality=CodeQualityConfig())
+    result = solver.step(_time(0), links)
+    assert result.status == "seed_unverified"
+    assert result.code_quality.residual_dof == 0
+    assert result.code_quality.applied_weights == ()
+    assert result.ecef_m is result.velocity_ecef_mps is result.code_anchor_age_s is None
+    result = solver.step(_time(1), _moving_links(1, drop=(6,)))
+    assert result.status == "float"
+    assert result.code_quality.action == "accepted"
+    assert result.code_quality.residual_dof == 1
+    assert len(result.new_arcs) == 5
+
+
+def test_dynamic_reseed_rejects_fault_when_exclusion_cannot_be_validated():
+    """After timeout, five satellites can detect but not safely isolate a fault."""
+    solver = DynamicFloat(
+        BASE, dynamics=DynamicConfig(max_prediction_s=2), code_quality=CodeQualityConfig()
+    )
+    assert solver.step(_time(0), _moving_links(0)).status == "float"
+    bad = _code_fault(_moving_links(4, drop=(6,)), "G01", 35)
+    result = solver.step(_time(4), bad)
+    assert result.status == "seed_rejected"
+    assert result.code_quality.stage == "seed"
+    assert result.code_quality.action == "rejected_unresolved"
+    assert result.ecef_m is result.velocity_ecef_mps is result.code_anchor_age_s is None
+    recovered = solver.step(_time(5), _moving_links(5))
+    assert recovered.status == "float"
+    assert recovered.code_quality.stage == "seed"
+    assert recovered.velocity_ecef_mps == (0, 0, 0)
+    assert len(recovered.new_arcs) == len(SAT)
+    assert dist(recovered.ecef_m, _trajectory(5)) < 0.1
+
+
+def test_dynamic_seed_checks_geometry_even_with_redundant_satellite_count():
+    """A repeated sight line cannot provide a validated startup position."""
+    solver = DynamicFloat(BASE, code_quality=CodeQualityConfig())
+    template = _moving_links(0)[0]
+    links = [
+        replace(template, code=replace(template.code, satellite=f"G{i:02}")) for i in range(1, 7)
+    ]
+    failed = solver.step(_time(0), links)
+    assert failed.status == "weak_geometry"
+    assert failed.code_quality.stage == "seed"
+    assert failed.code_quality.applied_weights == ()
+    assert failed.ecef_m is None
+    assert solver.step(_time(1), _moving_links(1)).status == "float"
+
+
+def _cold_geometry(axial_fraction, *, perturb_m=0):
+    """Create code geometry with one satellite uniquely constraining radial motion."""
+    rover = (BASE[0] + 10, 0.0, 0.0)
+    radius = 20_000_000.0
+    width = radius * sqrt(1 - axial_fraction**2)
+    sats = [
+        (rover[0] + radius * axial_fraction, width * cos(tau * i / 4), width * sin(tau * i / 4))
+        for i in range(4)
+    ]
+    sats[0] = (sats[0][0] + perturb_m, sats[0][1], sats[0][2])
+    sats.append((rover[0] + radius, 0.0, 0.0))
+    return rover, [
+        PhaseLink(
+            CodeLink(f"G{i:02}", sat, sat, _range(rover, sat), _range(BASE, sat), 1.0),
+            None,
+        )
+        for i, sat in enumerate(sats, 1)
+    ]
+
+
+@pytest.mark.parametrize("perturb_m", [0, 2000])
+def test_dynamic_seed_does_not_publish_undetectable_or_weak_satellite_fault(perturb_m):
+    """Residual DOF alone cannot detect an error that looks like radial motion."""
+    truth, links = _cold_geometry(0.95, perturb_m=perturb_m)
+    bad = _code_fault(links, "G05", 35)
+    control = DynamicFloat(BASE).step(_time(0), bad)
+    assert dist(control.ecef_m, truth) > 690
+
+    solver = DynamicFloat(BASE, code_quality=CodeQualityConfig())
+    result = solver.step(_time(0), bad)
+    assert result.status == "seed_unverified"
+    assert result.code_quality.action == "unverified_geometry"
+    assert "G05" in result.code_quality.weak_seed_satellites
+    assert result.code_quality.residual_dof == 1
+    assert result.code_quality.applied_weights == ()
+    assert result.ecef_m is result.code_anchor_age_s is None
+    assert solver.step(_time(1), _moving_links(1)).status == "float"
+
+
+def test_dynamic_seed_revalidates_sensitivity_after_exclusion():
+    """A clean retained residual cannot validate a weak satellite geometry."""
+    bad = _code_fault(_moving_links(0), "G01", 35)
+    config = CodeQualityConfig(seed_min_sensitivity_per_m=1.0)
+    result = DynamicFloat(BASE, code_quality=config).step(_time(0), bad)
+    decision = result.code_quality
+    assert min(dict(decision.seed_sensitivity_per_m).values()) > 1.0
+    assert max(decision.scores, key=lambda entry: abs(entry[1]))[0] == "G01"
+    assert "G05" in decision.weak_seed_satellites
+    assert result.status == "seed_unverified"
+    assert decision.applied_weights == ()
+    assert result.ecef_m is None

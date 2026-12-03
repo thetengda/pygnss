@@ -39,6 +39,24 @@ def _back(matrix, rhs):
     return result
 
 
+def _factor_covariance(covariance):
+    """Use Cholesky L_ij=(C_ij-sum_k L_ik L_jk)/L_jj, sqrt on diagonal."""
+    m = len(covariance)
+    lower = [[0.0] * m for _ in range(m)]
+    for i in range(m):
+        for j in range(i + 1):
+            if covariance[i][j] != covariance[j][i]:
+                raise ValueError("covariance must be symmetric")
+            d = covariance[i][j] - sum(lower[i][k] * lower[j][k] for k in range(j))
+            if i == j:
+                if d <= 0.0:
+                    raise ValueError("covariance is not positive definite")
+                lower[i][i] = sqrt(d)
+            else:
+                lower[i][j] = d / lower[j][j]
+    return lower
+
+
 def weighted_least_squares(design, residual, covariance, *, max_condition=1e4) -> WlsResult:
     """Solve covariance-weighted least squares with reorthogonalized QR.
 
@@ -74,18 +92,7 @@ def weighted_least_squares(design, residual, covariance, *, max_condition=1e4) -
         raise ValueError("nonfinite WLS input")
     if m < n:
         raise WeakGeometryError("fewer equations than unknowns")
-    lower = [[0.0] * m for _ in range(m)]
-    for i in range(m):
-        for j in range(i + 1):
-            if covariance[i][j] != covariance[j][i]:
-                raise ValueError("covariance must be symmetric")
-            d = covariance[i][j] - sum(lower[i][k] * lower[j][k] for k in range(j))
-            if i == j:
-                if d <= 0.0:
-                    raise ValueError("covariance is not positive definite")
-                lower[i][i] = sqrt(d)
-            else:
-                lower[i][j] = d / lower[j][j]
+    lower = _factor_covariance(covariance)
     a = [_forward(lower, col) for col in zip(*design, strict=True)]
     y = _forward(lower, residual)
     r = [[0.0] * n for _ in range(n)]
@@ -108,3 +115,42 @@ def weighted_least_squares(design, residual, covariance, *, max_condition=1e4) -
     rhs = [sum(v * b for v, b in zip(y, basis, strict=True)) for basis in q]
     p = tuple(tuple(sum(x * z for x, z in zip(i, j, strict=True)) for j in rinv) for i in rinv)
     return WlsResult(tuple(_back(r, rhs)), p)
+
+
+def score_postfit_faults(design, residual, covariance, signatures):
+    """Return WLS residual energy, fault scores and projected sensitivities.
+
+    With C=L L^T (m^2), whiten the design A=L^-1 H and residual
+    y=L^-1 v, where v is observed minus modeled in meters. Project using
+    M=I-A(A^T A)^-1 A^T, without forming M: fit each RHS with the
+    existing WLS QR and whiten the remainder. For dimensionless DD
+    signature a, b=M L^-1 a (1/m), e=M y, J=e^T e and
+    z=b^T e/||b|| are dimensionless. Sensitivity ||b|| (1/m) is
+    the linear change in expected z per meter of a single SD fault.
+    Report zero sensitivity and None score for signatures at the
+    numerical floor ||b|| <= 1e-10 ||L^-1 a||.
+    """
+    lower = _factor_covariance(covariance)
+
+    def project(rhs):
+        """Compute L^-1(rhs - H WLS(H,rhs,C).correction)."""
+        correction = weighted_least_squares(design, rhs, covariance).correction
+        return _forward(
+            lower,
+            [
+                v - sum(h * dx for h, dx in zip(row, correction, strict=True))
+                for v, row in zip(rhs, design, strict=True)
+            ],
+        )
+
+    e = project(residual)
+    scores = []
+    sensitivities = []
+    for a in signatures:
+        b = project(a)
+        norm = sqrt(sum(v * v for v in b))
+        tolerance = 1e-10 * sqrt(sum(v * v for v in _forward(lower, a)))
+        detectable = norm > tolerance
+        scores.append(sum(x * y for x, y in zip(b, e, strict=True)) / norm if detectable else None)
+        sensitivities.append(norm if detectable else 0.0)
+    return sum(v * v for v in e), tuple(scores), tuple(sensitivities)

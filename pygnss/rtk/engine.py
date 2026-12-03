@@ -34,7 +34,11 @@ class CodeResidual:
 
 @dataclass(frozen=True, slots=True)
 class CodeSolution:
-    """Code-only epoch result; failed solutions have no coordinates or position covariance."""
+    """Code-only epoch result with the final DD Jacobian in residual order.
+
+    The Jacobian is d(modeled DD range)/d(ECEF XYZ), in m/m. Failed
+    solutions have no coordinates, position covariance or Jacobian.
+    """
 
     epoch: Epoch
     status: str
@@ -44,6 +48,7 @@ class CodeSolution:
     residuals: tuple[CodeResidual, ...] = ()
     dd_covariance_m2: tuple[tuple[float, ...], ...] = ()
     position_covariance_m2: tuple[tuple[float, ...], ...] = ()
+    position_jacobian: tuple[tuple[float, ...], ...] = ()
 
 
 def _geometric(position, sat):
@@ -179,6 +184,7 @@ def solve_code_epoch(epoch: Epoch, links, *, base_ecef: Ecef, initial_ecef: Ecef
                         for o, y, h, v in zip(others, observed, modeled, residuals, strict=True)
                     ),
                     position_covariance_m2=fit.covariance,
+                    position_jacobian=tuple(design),
                     **status_data,
                 )
     except WeakGeometryError:

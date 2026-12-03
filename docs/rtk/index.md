@@ -218,8 +218,9 @@ matched-epoch short-baseline results, limitations and replay commands.
 Use `run_dynamic_float(..., code_quality=CodeQualityConfig(method="huber"))`
 for one-pass pseudorange downweighting or use `method="fde"` for a
 single-satellite detection/exclusion experiment. The default, `None`,
-does not apply either policy. Neither changes the phase model, retires
-ambiguities or screens the independent code WLS startup/restart.
+does not apply either policy. Neither changes the phase model or retires
+ambiguities. With either mode enabled, cold starts and reinitializations
+run the same independent postfit check before installing a code WLS seed.
 
 Scores use the predicted innovation covariance `S = H P^- H^T + R`
 and one trial fault pattern `a` per satellite, including the reference.
@@ -240,5 +241,29 @@ without accepted code is labeled `phase_only` while the anchor is within
 `stale_code` without position, velocity or their covariances, while tracking
 phase internally. A newly accepted code update can resume output without
 discarding surviving phase arcs. The ordinary no-measurement timeout
-still requires a fresh WLS seed. This age gate does not validate the
-startup/restart WLS, detect biased accepted code, or guarantee integrity.
+still requires a fresh WLS seed. The age gate cannot detect biased
+accepted code or guarantee integrity.
+
+The seed check projects the three WLS position directions out of the
+whitened code residual and each satellite fault signature. An exactly
+determined four-satellite fit has zero residual degrees of freedom and
+returns `seed_unverified` without coordinates. A converged seed needs at
+least five common satellites and acceptable geometry. With residual
+degrees of freedom `d = n_sat - 4`, the defaults require `J/d <= 3`
+and satellite scores `|z| <= 3.5`. Positive residual degrees of
+freedom do not ensure that every individual satellite fault is detectable.
+The seed gate also requires `||M L^-1 a_i|| >= 0.10 1/m` for every
+retained satellite, configurable via `seed_min_sensitivity_per_m`.
+Here `L L^T` is the DD covariance, `M` projects out the whitened
+position Jacobian from the converged WLS fit, and `a_i` is the
+satellite's rover-minus-base fault signature. This floor corresponds to
+a 35 m bias giving an expected absolute score of 3.5 in the local,
+noise-free linearized model; it is not a detection guarantee. Low
+sensitivity gives `seed_unverified` if no valid exclusion repairs it.
+If inconsistent, at least six initial satellites are needed for one
+exclusion, leaving at least five for a new WLS fit and validation,
+including a fresh sensitivity check on the retained set. The excluded satellite must
+exceed the score threshold and lead the runner-up by at least 0.5. Otherwise the solver
+returns `seed_rejected` without initializing state. These are engineering
+screening thresholds, not calibrated integrity bounds. The replay CSV
+labels seed diagnostics separately from tracking NIS.
